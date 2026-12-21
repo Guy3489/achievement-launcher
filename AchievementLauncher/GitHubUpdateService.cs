@@ -41,13 +41,25 @@ public sealed class GitHubUpdateService
     public async Task<UpdateCheckResult> CheckForUpdateAsync(CancellationToken ct = default)
     {
         var current = GetCurrentVersion();
-        var url = $"https://github.com/Guy3489/achievement-launcher.git";
+        var url = $"https://api.github.com/repos/{Owner}/{Repo}/releases/latest";
 
         using var resp = await Http.GetAsync(url, ct);
-        resp.EnsureSuccessStatusCode();
+        var rawText = await resp.Content.ReadAsStringAsync(ct);
 
-        await using var stream = await resp.Content.ReadAsStreamAsync(ct);
-        using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var snippet = rawText.Length > 200 ? rawText[..200] : rawText;
+            throw new HttpRequestException($"GitHub API вернул {(int)resp.StatusCode} ({resp.ReasonPhrase}): {snippet}");
+        }
+
+        var trimmed = rawText.TrimStart();
+        if (trimmed.StartsWith('<'))
+        {
+            var snippet = trimmed.Length > 200 ? trimmed[..200] : trimmed;
+            throw new HttpRequestException($"GitHub API вернул HTML вместо JSON: {snippet}");
+        }
+
+        using var doc = JsonDocument.Parse(rawText);
         var root = doc.RootElement;
 
         var rawTag = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() ?? "" : "";

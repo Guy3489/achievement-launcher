@@ -1,27 +1,87 @@
 ﻿using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 namespace AchievementLauncher
 {
-    public class SteamGame
+    public class SteamGame : INotifyPropertyChanged
     {
-        public uint AppId { get; set; }
-        public string Name { get; set; } = string.Empty;
-        public string? HeaderImageUrl { get; set; }
-        public string? ShortDescription { get; set; }
-        public string? Developer { get; set; }
-        public string? ReleaseDate { get; set; }
-        public bool DetailsLoaded { get; set; }
-        public bool IsInstalled { get; set; }
-        public bool IsValidGame { get; set; } = true;
+        private uint _appId;
+        private string _name = string.Empty;
+        private string? _headerImageUrl;
+        private string? _shortDescription;
+        private string? _developer;
+        private string? _releaseDate;
+        private bool _detailsLoaded;
+        private bool _isInstalled;
+        private bool _isValidGame = true;
+        private bool _hasLicense = true;
+        private string _licenseReason = string.Empty;
+        private bool _isFromOtherAccount;
+        private string _ownerSteamId = string.Empty;
+        private string _storeType = string.Empty;
+
+        public uint AppId { get => _appId; set => SetField(ref _appId, value); }
+        public string Name { get => _name; set => SetField(ref _name, value); }
+        public string? HeaderImageUrl { get => _headerImageUrl; set => SetField(ref _headerImageUrl, value); }
+        public string? ShortDescription { get => _shortDescription; set => SetField(ref _shortDescription, value); }
+        public string? Developer { get => _developer; set => SetField(ref _developer, value); }
+        public string? ReleaseDate { get => _releaseDate; set => SetField(ref _releaseDate, value); }
+        public bool DetailsLoaded { get => _detailsLoaded; set => SetField(ref _detailsLoaded, value); }
+        public bool IsInstalled
+        {
+            get => _isInstalled;
+            set
+            {
+                if (!SetField(ref _isInstalled, value)) return;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LibraryStatusText)));
+            }
+        }
+        public bool IsFromOtherAccount
+        {
+            get => _isFromOtherAccount;
+            set
+            {
+                if (!SetField(ref _isFromOtherAccount, value)) return;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LibraryStatusText)));
+            }
+        }
+        public string OwnerSteamId { get => _ownerSteamId; set => SetField(ref _ownerSteamId, value); }
+        /// <summary>Steam Store API application type (game, demo, dlc, etc.).</summary>
+        public string StoreType
+        {
+            get => _storeType;
+            set
+            {
+                if (!SetField(ref _storeType, value ?? string.Empty)) return;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsDemo)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LibraryStatusText)));
+            }
+        }
+        public bool IsDemo => string.Equals(StoreType, "demo", StringComparison.OrdinalIgnoreCase);
+        public string LibraryStatusText => IsFromOtherAccount ? "Другая библиотека" : IsDemo ? "Демо-версия" : IsInstalled ? "Установлена" : "В библиотеке · не установлена";
+        public bool IsValidGame { get => _isValidGame; set => SetField(ref _isValidGame, value); }
+        public bool HasLicense { get => _hasLicense; set => SetField(ref _hasLicense, value); }
+        public string LicenseReason { get => _licenseReason; set => SetField(ref _licenseReason, value); }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        private bool SetField<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)
+        {
+            if (EqualityComparer<T>.Default.Equals(field, value)) return false;
+            field = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+            return true;
+        }
     }
 
     public static class SteamGameLoader
@@ -68,6 +128,55 @@ namespace AchievementLauncher
             return key?.GetValue("SteamPath")?.ToString();
         }
 
+        private const ulong SteamId64Base = 76561197960265728UL;
+
+        private static string? GetActiveSteamId64()
+        {
+            if (string.IsNullOrWhiteSpace(_steamPath)) return null;
+            string loginUsersPath = Path.Combine(_steamPath, "config", "loginusers.vdf");
+            if (!File.Exists(loginUsersPath)) return null;
+            try
+            {
+                string content = File.ReadAllText(loginUsersPath);
+                foreach (Match match in Regex.Matches(content, @"""(?<id>\d{17})""\s*\{(?<body>.*?)\n\s*\}", RegexOptions.Singleline))
+                {
+                    if (Regex.IsMatch(match.Groups["body"].Value, @"""MostRecent""\s+""1""", RegexOptions.IgnoreCase))
+                        return match.Groups["id"].Value;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static string? GetActiveLocalConfigPath()
+        {
+            if (string.IsNullOrWhiteSpace(_steamPath)) return null;
+            string userdata = Path.Combine(_steamPath, "userdata");
+            if (!Directory.Exists(userdata)) return null;
+
+            string? steamId64 = GetActiveSteamId64();
+            if (ulong.TryParse(steamId64, out ulong id64) && id64 >= SteamId64Base)
+            {
+                string accountId = (id64 - SteamId64Base).ToString();
+                string candidate = Path.Combine(userdata, accountId, "config", "localconfig.vdf");
+                if (File.Exists(candidate)) return candidate;
+            }
+
+            return Directory.GetDirectories(userdata)
+                .Select(d => Path.Combine(d, "config", "localconfig.vdf"))
+                .Where(File.Exists)
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+        }
+
+        private static bool IsForeignOwner(string ownerSteamId)
+        {
+            string? activeId = GetActiveSteamId64();
+            return !string.IsNullOrWhiteSpace(ownerSteamId) &&
+                   !string.IsNullOrWhiteSpace(activeId) &&
+                   !string.Equals(ownerSteamId, activeId, StringComparison.Ordinal);
+        }
+
         public static List<SteamGame> LoadInstalledGames()
         {
             var gamesById = new Dictionary<uint, SteamGame>();
@@ -107,20 +216,52 @@ namespace AchievementLauncher
                         string text = File.ReadAllText(acfFile);
                         var idMatch = Regex.Match(text, "\"appid\"\\s+\"(\\d+)\"");
                         var nameMatch = Regex.Match(text, "\"name\"\\s+\"([^\"]+)\"");
+                        var stateMatch = Regex.Match(text, "\"StateFlags\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase);
+                        var ownerMatch = Regex.Match(text, "\"LastOwner\"\\s+\"(\\d{17})\"", RegexOptions.IgnoreCase);
 
                         if (idMatch.Success && uint.TryParse(idMatch.Groups[1].Value, out uint appId))
                         {
-                            if (gamesById.ContainsKey(appId) || IgnoredAppIds.Contains(appId)) continue;
+                            if (IgnoredAppIds.Contains(appId)) continue;
 
-                            string name = nameMatch.Success ? nameMatch.Groups[1].Value : $"appid_{appId}";
-                            gamesById[appId] = new SteamGame
+                            // StateFlags bit 4 is the installed-content flag. A manifest can
+                            // exist while a game is only queued/downloading, so a missing or
+                            // malformed flag must not inflate the installed counter.
+                            bool isInstalled;
+                            if (stateMatch.Success && uint.TryParse(stateMatch.Groups[1].Value, out uint stateFlags))
                             {
-                                AppId = appId,
-                                Name = name,
-                                HeaderImageUrl = GetDirectHeaderUrl(appId),
-                                IsInstalled = true,
-                                IsValidGame = true
-                            };
+                                isInstalled = (stateFlags & 4u) != 0;
+                            }
+                            else
+                            {
+                                // Older manifests may omit StateFlags. Fall back to the
+                                // actual install directory instead of assuming installation.
+                                var installDirMatch = Regex.Match(text, "\"installdir\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase);
+                                isInstalled = installDirMatch.Success &&
+                                    Directory.Exists(Path.Combine(lib, "common", installDirMatch.Groups[1].Value));
+                            }
+
+                            string ownerSteamId = ownerMatch.Success ? ownerMatch.Groups[1].Value : string.Empty;
+                            string name = nameMatch.Success ? nameMatch.Groups[1].Value : $"Игра (AppID {appId})";
+                            if (gamesById.TryGetValue(appId, out var existing))
+                            {
+                                existing.IsInstalled |= isInstalled;
+                                if (string.IsNullOrWhiteSpace(existing.OwnerSteamId) && !string.IsNullOrWhiteSpace(ownerSteamId))
+                                    existing.OwnerSteamId = ownerSteamId;
+                                existing.IsFromOtherAccount |= IsForeignOwner(ownerSteamId);
+                            }
+                            else
+                            {
+                                gamesById[appId] = new SteamGame
+                                {
+                                    AppId = appId,
+                                    Name = name,
+                                    HeaderImageUrl = GetDirectHeaderUrl(appId),
+                                    IsInstalled = isInstalled,
+                                    OwnerSteamId = ownerSteamId,
+                                    IsFromOtherAccount = IsForeignOwner(ownerSteamId),
+                                    IsValidGame = true
+                                };
+                            }
                         }
                     }
                     catch { }
@@ -135,20 +276,13 @@ namespace AchievementLauncher
             var gamesById = LoadInstalledGames().ToDictionary(g => g.AppId);
             if (string.IsNullOrEmpty(_steamPath)) return gamesById.Values.ToList();
 
-            string userdataDir = Path.Combine(_steamPath, "userdata");
-            if (!Directory.Exists(userdataDir)) return gamesById.Values.ToList();
-
-            var configFiles = Directory.GetDirectories(userdataDir)
-                .Select(d => Path.Combine(d, "config", "localconfig.vdf"))
-                .Where(File.Exists)
-                .OrderByDescending(File.GetLastWriteTime)
-                .ToList();
-
-            if (configFiles.Count == 0) return gamesById.Values.ToList();
+            string? activeConfigPath = GetActiveLocalConfigPath();
+            if (string.IsNullOrWhiteSpace(activeConfigPath) || !File.Exists(activeConfigPath))
+                return gamesById.Values.OrderBy(g => g.Name).ToList();
 
             try
             {
-                string content = File.ReadAllText(configFiles[0]);
+                string content = File.ReadAllText(activeConfigPath);
 
                 // Ищем ТОЛЬКО секцию "apps" с реальными играми (сразу после "Steam" -> "apps")
                 int steamIdx = content.IndexOf("\"Steam\"", StringComparison.OrdinalIgnoreCase);
@@ -172,7 +306,7 @@ namespace AchievementLauncher
                                 gamesById[appId] = new SteamGame
                                 {
                                     AppId = appId,
-                                    Name = $"appid_{appId}",
+                                    Name = $"Игра (AppID {appId})",
                                     HeaderImageUrl = GetDirectHeaderUrl(appId),
                                     IsInstalled = false,
                                     IsValidGame = true
@@ -184,7 +318,7 @@ namespace AchievementLauncher
             }
             catch { }
 
-            // Подставляем сохранённые в кеше названия и сразу выкидываем мусорные записи
+            // Оставляем AppID без кешированного имени: иначе библиотека искусственно уменьшается.
             var invalidIds = new List<uint>();
             foreach (var game in gamesById.Values.Where(g => !g.IsInstalled))
             {
@@ -195,19 +329,27 @@ namespace AchievementLauncher
                     var cached = JsonSerializer.Deserialize<SteamGame>(File.ReadAllText(metaPath));
                     if (cached == null) continue;
 
-                    if (!cached.IsValidGame || IsGarbageName(cached.Name))
+                    bool placeholderName = cached.Name?.StartsWith("appid_", StringComparison.OrdinalIgnoreCase) == true;
+                    if (cached.DetailsLoaded && !string.IsNullOrWhiteSpace(cached.StoreType) &&
+                        (cached.StoreType != "game" && cached.StoreType != "demo" || !cached.IsValidGame ||
+                         (IsGarbageName(cached.Name) && !placeholderName)))
                     {
                         invalidIds.Add(game.AppId);
                         continue;
                     }
 
-                    if (!string.IsNullOrWhiteSpace(cached.Name)) game.Name = cached.Name;
+                    if (!string.IsNullOrWhiteSpace(cached.StoreType))
+                        game.StoreType = cached.StoreType;
+                    if (!string.IsNullOrWhiteSpace(cached.Name) && !placeholderName)
+                        game.Name = cached.Name;
                     game.ShortDescription = cached.ShortDescription;
                     game.Developer = cached.Developer;
                     game.ReleaseDate = cached.ReleaseDate;
                     if (!string.IsNullOrWhiteSpace(cached.HeaderImageUrl))
                         game.HeaderImageUrl = cached.HeaderImageUrl;
-                    game.DetailsLoaded = true;
+                    // Cached metadata from older versions did not contain StoreType.
+                    // Re-query those records so Demo entries can be classified correctly.
+                    game.DetailsLoaded = cached.DetailsLoaded && !placeholderName && !string.IsNullOrWhiteSpace(cached.StoreType);
                 }
                 catch { }
             }
@@ -241,9 +383,9 @@ namespace AchievementLauncher
             return n.StartsWith("PEGI ") || n.StartsWith("ESRB ") || n == "STEAMWORKS";
         }
 
-        public static async Task FetchGameDetailsAsync(SteamGame game)
+        public static async Task FetchGameDetailsAsync(SteamGame game, System.Threading.CancellationToken cancellationToken = default)
         {
-            if (game.DetailsLoaded) return;
+            if (game.DetailsLoaded && !string.IsNullOrWhiteSpace(game.StoreType)) return;
 
             string metaPath = GetCachedMetaPath(game.AppId);
             if (File.Exists(metaPath))
@@ -254,21 +396,30 @@ namespace AchievementLauncher
                     var cached = JsonSerializer.Deserialize<SteamGame>(cachedJson);
                     if (cached != null)
                     {
-                        if (!cached.IsValidGame || IsGarbageName(cached.Name))
+                        bool placeholderName = cached.Name?.StartsWith("appid_", StringComparison.OrdinalIgnoreCase) == true;
+                        if (cached.DetailsLoaded && !string.IsNullOrWhiteSpace(cached.StoreType) &&
+                            (cached.StoreType != "game" && cached.StoreType != "demo" || !cached.IsValidGame ||
+                             (IsGarbageName(cached.Name) && !placeholderName)))
                         {
                             game.IsValidGame = false;
+                            game.StoreType = cached.StoreType;
                             game.DetailsLoaded = true;
                             return;
                         }
 
-                        if (!string.IsNullOrWhiteSpace(cached.Name)) game.Name = cached.Name;
-                        game.ShortDescription = cached.ShortDescription;
-                        game.Developer = cached.Developer;
-                        game.ReleaseDate = cached.ReleaseDate;
-                        if (!string.IsNullOrWhiteSpace(cached.HeaderImageUrl))
-                            game.HeaderImageUrl = cached.HeaderImageUrl;
-                        game.DetailsLoaded = true;
-                        return;
+                        if (cached.DetailsLoaded && !placeholderName && !string.IsNullOrWhiteSpace(cached.Name) &&
+                            !string.IsNullOrWhiteSpace(cached.StoreType))
+                        {
+                            game.StoreType = cached.StoreType;
+                            game.Name = cached.Name;
+                            game.ShortDescription = cached.ShortDescription;
+                            game.Developer = cached.Developer;
+                            game.ReleaseDate = cached.ReleaseDate;
+                            if (!string.IsNullOrWhiteSpace(cached.HeaderImageUrl))
+                                game.HeaderImageUrl = cached.HeaderImageUrl;
+                            game.DetailsLoaded = true;
+                            return;
+                        }
                     }
                 }
                 catch { }
@@ -277,15 +428,14 @@ namespace AchievementLauncher
             try
             {
                 string url = $"https://store.steampowered.com/api/appdetails?appids={game.AppId}&l=russian";
-                string json = await _httpClient.GetStringAsync(url);
+                string json = await _httpClient.GetStringAsync(url, cancellationToken);
 
                 using var doc = JsonDocument.Parse(json);
                 if (!doc.RootElement.TryGetProperty(game.AppId.ToString(), out var appNode)) return;
                 if (!appNode.TryGetProperty("success", out var successNode) || !successNode.GetBoolean())
                 {
-                    game.IsValidGame = false;
-                    game.DetailsLoaded = true;
-                    try { await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game)); } catch { }
+                    // A failed Store lookup is not proof that the app is invalid.
+                    // Keep it in the local library and allow a later retry.
                     return;
                 }
                 if (!appNode.TryGetProperty("data", out var dataNode)) return;
@@ -294,6 +444,7 @@ namespace AchievementLauncher
                 if (dataNode.TryGetProperty("type", out var typeNode))
                 {
                     string type = typeNode.GetString()?.ToLowerInvariant() ?? "";
+                    game.StoreType = type;
                     if (type != "game" && type != "demo")
                     {
                         game.IsValidGame = false;
@@ -335,7 +486,7 @@ namespace AchievementLauncher
 
                 try
                 {
-                    await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game));
+                    await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game), cancellationToken);
                 }
                 catch { }
             }

@@ -4,3 +4,7 @@ publish/
 dist/
 .vs/
 *.user
+artifacts/
+publish/
+dist/
+releases/

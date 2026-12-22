@@ -30,14 +30,46 @@ using System.Xml.Linq;
 
 namespace AchievementLauncher
 {
+    public sealed class AchievementVideoLink : INotifyPropertyChanged
+    {
+        private string _title = string.Empty;
+        public string Title
+        {
+            get => _title;
+            set { _title = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Title))); }
+        }
+
+        private string _subtitle = string.Empty;
+        public string Subtitle
+        {
+            get => _subtitle;
+            set { _subtitle = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Subtitle))); }
+        }
+
+        private string _url = string.Empty;
+        public string Url
+        {
+            get => _url;
+            set { _url = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Url))); }
+        }
+
+        private BitmapSource? _thumbnail;
+        public BitmapSource? Thumbnail
+        {
+            get => _thumbnail;
+            set { _thumbnail = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Thumbnail))); }
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+
     public class AchievementItem : INotifyPropertyChanged
     {
         private static readonly ConcurrentDictionary<string, SolidColorBrush> _brushCache = new(StringComparer.OrdinalIgnoreCase);
-
+        public bool IsHidden { get; set; }
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
-
         private bool _isUnlocked;
         public bool IsUnlocked
         {
@@ -49,6 +81,22 @@ namespace AchievementLauncher
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUnlocked)));
             }
         }
+        private bool _isPinned;
+        public bool IsPinned
+        {
+            get => _isPinned;
+            set
+            {
+                if (_isPinned == value) return;
+                _isPinned = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsPinned)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PinGlyph)));
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PinOpacity)));
+            }
+        }
+
+        public string PinGlyph => IsPinned ? "📌" : "📍";
+        public double PinOpacity => IsPinned ? 1.0 : 0.45;
 
         private bool _isDlcAchievement;
         public bool IsDlcAchievement
@@ -154,16 +202,179 @@ namespace AchievementLauncher
 
     public partial class MainWindow : Window, INotifyPropertyChanged
     {
+        private void UpdateEmptyAchievementsOverlay(bool requiresLaunchToView = false)
+        {
+            if (FindName("LaunchRequiredOverlayText") is not TextBlock overlay)
+                return;
+
+            bool show = requiresLaunchToView && _achievements.Count == 0 && !IsSteamConnectedToCurrentGame();
+            overlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ApplyPinnedStateForApp(uint appId, IEnumerable<AchievementItem> items)
+        {
+            var pinnedIds = GetOrCreatePinnedList(appId, createIfMissing: false);
+            if (pinnedIds.Count > 0)
+            {
+                var set = new HashSet<string>(pinnedIds, StringComparer.OrdinalIgnoreCase);
+                foreach (var item in items)
+                    item.IsPinned = !string.IsNullOrWhiteSpace(item.Id) && set.Contains(item.Id);
+            }
+            else
+            {
+                foreach (var item in items)
+                    item.IsPinned = false;
+            }
+        }
+
+        private string GetCurrentPinUserKey()
+        {
+            try
+            {
+                if (SteamClient.IsValid && SteamClient.SteamId.Value != 0)
+                    return SteamClient.SteamId.Value.ToString();
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+            }
+
+            return "guest";
+        }
+
+        private string MakePinStorageKey(uint appId, string? userKey = null)
+        {
+            string user = string.IsNullOrWhiteSpace(userKey) ? GetCurrentPinUserKey() : userKey.Trim();
+            return $"{user}:{appId}";
+        }
+
+        private List<string> GetOrCreatePinnedList(uint appId, bool createIfMissing = false)
+        {
+            _settings.PinnedAchievementsByUserApp ??= new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+            string key = MakePinStorageKey(appId);
+            if (_settings.PinnedAchievementsByUserApp.TryGetValue(key, out var list) && list != null)
+                return list;
+
+            string guestKey = MakePinStorageKey(appId, "guest");
+            if (!string.Equals(key, guestKey, StringComparison.OrdinalIgnoreCase) &&
+                _settings.PinnedAchievementsByUserApp.TryGetValue(guestKey, out var guestList) &&
+                guestList is { Count: > 0 })
+            {
+                var copied = new List<string>(guestList);
+                if (createIfMissing)
+                    _settings.PinnedAchievementsByUserApp[key] = copied;
+                return copied;
+            }
+
+            if (!createIfMissing)
+                return new List<string>();
+
+            var created = new List<string>();
+            _settings.PinnedAchievementsByUserApp[key] = created;
+            return created;
+        }
+
+        private void MigrateLegacyPinnedAchievements()
+        {
+            _settings.PinnedAchievementsByUserApp = _settings.PinnedAchievementsByUserApp == null
+                ? new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, List<string>>(_settings.PinnedAchievementsByUserApp, StringComparer.OrdinalIgnoreCase);
+
+            if (_settings.PinnedAchievementsByApp is not { Count: > 0 })
+                return;
+
+            foreach (var (appId, ids) in _settings.PinnedAchievementsByApp)
+            {
+                if (appId == 0 || ids == null || ids.Count == 0)
+                    continue;
+
+                string guestKey = MakePinStorageKey(appId, "guest");
+                if (!_settings.PinnedAchievementsByUserApp.TryGetValue(guestKey, out var target))
+                {
+                    target = new List<string>();
+                    _settings.PinnedAchievementsByUserApp[guestKey] = target;
+                }
+
+                foreach (var id in ids)
+                {
+                    if (!string.IsNullOrWhiteSpace(id) &&
+                        !target.Contains(id, StringComparer.OrdinalIgnoreCase))
+                    {
+                        target.Add(id);
+                    }
+                }
+            }
+        }
+
+        private void BtnTogglePinAchievement_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true;
+            uint appId = _currentGame?.AppId ?? _lastSelectedAppId;
+            if (sender is not Button btn || btn.DataContext is not AchievementItem item || appId == 0)
+                return;
+
+            item.IsPinned = !item.IsPinned;
+            var list = GetOrCreatePinnedList(appId, createIfMissing: true);
+
+            if (item.IsPinned)
+            {
+                if (!list.Contains(item.Id, StringComparer.OrdinalIgnoreCase))
+                    list.Add(item.Id);
+            }
+            else
+            {
+                list.RemoveAll(id => string.Equals(id, item.Id, StringComparison.OrdinalIgnoreCase));
+            }
+
+            SaveSettings();
+            RefreshPinnedAchievementBar();
+            RebuildDisplayedAchievements();
+        }
+
+        private void BtnUnpinCurrentAchievement_Click(object sender, RoutedEventArgs e)
+        {
+            uint appId = _currentGame?.AppId ?? _lastSelectedAppId;
+            if (_pinnedBarAchievement == null || appId == 0)
+                return;
+
+            string pinnedId = _pinnedBarAchievement.Id;
+            _pinnedBarAchievement.IsPinned = false;
+
+            var list = GetOrCreatePinnedList(appId, createIfMissing: false);
+            if (list.Count > 0)
+            {
+                list.RemoveAll(id => string.Equals(id, pinnedId, StringComparison.OrdinalIgnoreCase));
+                SaveSettings();
+            }
+
+            RefreshPinnedAchievementBar();
+            RebuildDisplayedAchievements();
+        }
+
         private const double BaseWidth = 1140.0;
         private const double BaseHeight = 720.0;
         private const double MaxFullscreenScale = 1.22;
 
-        private enum AchievementFilterMode { All, Unlocked, Locked, Dlc }
+        private enum AchievementFilterMode
+        {
+            All,
+            Unlocked,
+            Locked,
+            Dlc,
+            RarityUltraRare,
+            RarityRare,
+            RarityUncommon,
+            RarityCommon,
+            RarityVeryCommon
+        }
 
         private sealed class AchievementIconManifestEntry
         {
             public string? Closed { get; set; }
             public string? Open { get; set; }
+            public string? Name { get; set; }
+            public string? Description { get; set; }
         }
 
         private sealed class CachedGameDetails
@@ -178,6 +389,10 @@ namespace AchievementLauncher
 
         private sealed class AppSettings
         {
+            public Dictionary<string, List<string>> PinnedAchievementsByUserApp { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+            public bool PinAchievementsToTopOfList { get; set; } = true;
+            public Dictionary<uint, List<string>> PinnedAchievementsByApp { get; set; } = new();
+            public bool OpenLinksInSteam { get; set; } = false;
             public string ThemeMode { get; set; } = "dark";
             public int EffectsFps { get; set; } = 60;
             public string ParticleDensity { get; set; } = "medium";
@@ -282,6 +497,9 @@ namespace AchievementLauncher
         private readonly List<AchievementItem> _achievements = new();
         private readonly ObservableCollection<AchievementItem> _displayedAchievements = new();
         private SteamGame? _currentGame;
+        private AchievementItem? _selectedDetailAchievement;
+        private AchievementItem? _pinnedBarAchievement;
+        private CancellationTokenSource? _achDetailCts;
         private AppSettings _settings = new();
         private uint _lastSelectedAppId;
         private uint _connectedAppId;
@@ -300,6 +518,7 @@ namespace AchievementLauncher
         private bool _restoredLastGame;
         private bool _isSyncingAchievements;
         private bool _isDownloadingUpdate;
+        private dynamic? _pendingUpdateInfo;
         private bool _currentGameHasLicense = true;
         private int _lastPlaceholderIndex = -1;
         private double _lastSeasonSeconds;
@@ -342,8 +561,6 @@ namespace AchievementLauncher
                 PooledConnectionLifetime = TimeSpan.FromMinutes(10),
                 AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli
             };
-            // Steam Community иногда отвечает медленно, особенно для игр с большим
-            // количеством достижений. Короткий таймаут приводил к пустым иконкам.
             var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(18) };
             client.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
@@ -428,16 +645,28 @@ namespace AchievementLauncher
         private void BtnOpenDiscussions_Click(object sender, RoutedEventArgs e)
         {
             if (_currentGame == null) return;
-            OpenSteamOrWebUrl($"https://steamcommunity.com/app/{_currentGame.AppId}/discussions/");
+            string url = _settings.OpenLinksInSteam
+                ? $"steam://url/GameHubDiscussions/{_currentGame.AppId}"
+                : $"https://steamcommunity.com/app/{_currentGame.AppId}/discussions/";
+            OpenSteamOrWebUrl(url);
         }
 
         private bool MatchesAchievementFilter(AchievementItem item)
         {
+            if (!IsSteamConnectedToCurrentGame() && item.IsHidden)
+                return false;
+
+            double? rarity = item.RarityPercent;
             bool passFilter = _achFilter switch
             {
                 AchievementFilterMode.Unlocked => item.IsUnlocked,
                 AchievementFilterMode.Locked => !item.IsUnlocked,
                 AchievementFilterMode.Dlc => item.IsDlcAchievement,
+                AchievementFilterMode.RarityUltraRare => rarity is < 1.0,
+                AchievementFilterMode.RarityRare => rarity is >= 1.0 and < 5.0,
+                AchievementFilterMode.RarityUncommon => rarity is >= 5.0 and < 15.0,
+                AchievementFilterMode.RarityCommon => rarity is >= 15.0 and < 40.0,
+                AchievementFilterMode.RarityVeryCommon => rarity is >= 40.0,
                 _ => true
             };
             if (!passFilter) return false;
@@ -450,30 +679,49 @@ namespace AchievementLauncher
                 || (item.Id?.ToLowerInvariant().Contains(q) ?? false);
         }
 
+        private void RefreshPinnedAchievementBar()
+        {
+            if (FindName("PinnedAchievementBar") is not FrameworkElement bar) return;
+
+            var pinned = _achievements.FirstOrDefault(a => a.IsPinned);
+            _pinnedBarAchievement = pinned;
+
+            if (pinned == null)
+            {
+                bar.Visibility = Visibility.Collapsed;
+                bar.DataContext = null;
+                return;
+            }
+
+            bar.DataContext = pinned;
+            bar.Visibility = Visibility.Visible;
+        }
+
+        private void BtnOpenPinnedAchievementDetails_Click(object sender, RoutedEventArgs e)
+        {
+            if (_pinnedBarAchievement != null)
+                OpenAchievementDetails(_pinnedBarAchievement);
+        }
+
         private void RebuildDisplayedAchievements(bool resetScroll = false)
         {
             if (AchievementsList == null) return;
 
             List<AchievementItem> sorted = _achievements.Where(MatchesAchievementFilter).ToList();
 
-            bool pinUnlocked = ChkPinUnlocked?.IsChecked == true;
+            bool pinToTop = _settings.PinAchievementsToTopOfList;
+
+            IOrderedEnumerable<AchievementItem> baseOrder = pinToTop
+                ? sorted.OrderByDescending(i => i.IsPinned)
+                : sorted.OrderByDescending(i => false);
+
             sorted = _achSortMode switch
             {
-                "UnlockTimeDesc" => pinUnlocked
-                    ? sorted.OrderByDescending(i => i.IsUnlocked).ThenByDescending(i => i.UnlockTime ?? DateTime.MinValue).ToList()
-                    : sorted.OrderByDescending(i => i.UnlockTime ?? DateTime.MinValue).ToList(),
-                "RarityAsc" => pinUnlocked
-                    ? sorted.OrderByDescending(i => i.IsUnlocked).ThenBy(i => i.RarityPercent ?? double.MaxValue).ToList()
-                    : sorted.OrderBy(i => i.RarityPercent ?? double.MaxValue).ToList(),
-                "RarityDesc" => pinUnlocked
-                    ? sorted.OrderByDescending(i => i.IsUnlocked).ThenByDescending(i => i.RarityPercent ?? double.MinValue).ToList()
-                    : sorted.OrderByDescending(i => i.RarityPercent ?? double.MinValue).ToList(),
-                "NameAsc" => pinUnlocked
-                    ? sorted.OrderByDescending(i => i.IsUnlocked).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList()
-                    : sorted.OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
-                _ => pinUnlocked
-                    ? sorted.OrderByDescending(i => i.IsUnlocked).ToList()
-                    : sorted
+                "UnlockTimeDesc" => baseOrder.ThenByDescending(i => i.UnlockTime ?? DateTime.MinValue).ToList(),
+                "RarityAsc" => baseOrder.ThenBy(i => i.RarityPercent ?? double.MaxValue).ToList(),
+                "RarityDesc" => baseOrder.ThenByDescending(i => i.RarityPercent ?? double.MinValue).ToList(),
+                "NameAsc" => baseOrder.ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList(),
+                _ => baseOrder.ToList()
             };
 
             if (!ReferenceEquals(AchievementsList.ItemsSource, _displayedAchievements))
@@ -482,6 +730,9 @@ namespace AchievementLauncher
             _displayedAchievements.Clear();
             foreach (var item in sorted)
                 _displayedAchievements.Add(item);
+
+            RefreshPinnedAchievementBar();
+            UpdateEmptyAchievementsOverlay(requiresLaunchToView: false);
 
             if (resetScroll && _achievementsScrollViewer != null)
             {
@@ -507,9 +758,6 @@ namespace AchievementLauncher
                 _ = LoadAchievementIconsAsync(_lastSelectedAppId, _achievements.ToList(), ct);
         }
 
-        private void ChkPinUnlocked_Changed(object sender, RoutedEventArgs e) =>
-            RebuildDisplayedAchievements();
-
         private static bool DetectDlcAchievement(string id, string description)
         {
             string combined = $"{id} {description}".ToLowerInvariant();
@@ -521,9 +769,14 @@ namespace AchievementLauncher
             if (sender is not ComboBox combo || combo.SelectedItem is not ComboBoxItem item) return;
             _achFilter = (item.Tag?.ToString()) switch
             {
-                "Unlocked" => AchievementFilterMode.Unlocked,
-                "Locked" => AchievementFilterMode.Locked,
-                "Dlc" => AchievementFilterMode.Dlc,
+                "Unlocked" or "FilterUnlocked" => AchievementFilterMode.Unlocked,
+                "Locked" or "FilterLocked" => AchievementFilterMode.Locked,
+                "Dlc" or "FilterDlc" => AchievementFilterMode.Dlc,
+                "RarityUltraRare" or "FilterUltraRare" => AchievementFilterMode.RarityUltraRare,
+                "RarityRare" or "FilterRare" => AchievementFilterMode.RarityRare,
+                "RarityUncommon" or "FilterUncommon" => AchievementFilterMode.RarityUncommon,
+                "RarityCommon" or "FilterCommon" => AchievementFilterMode.RarityCommon,
+                "RarityVeryCommon" or "FilterVeryCommon" => AchievementFilterMode.RarityVeryCommon,
                 _ => AchievementFilterMode.All
             };
             RebuildDisplayedAchievements(resetScroll: true);
@@ -532,8 +785,49 @@ namespace AchievementLauncher
         private void AchSortCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (sender is not ComboBox combo || combo.SelectedItem is not ComboBoxItem item) return;
-            _achSortMode = item.Tag?.ToString() ?? "Default";
-            RebuildDisplayedAchievements();
+            string tag = item.Tag?.ToString() ?? "Default";
+
+            switch (tag)
+            {
+                case "FilterUnlocked":
+                    _achFilter = AchievementFilterMode.Unlocked;
+                    _achSortMode = "Default";
+                    break;
+                case "FilterLocked":
+                    _achFilter = AchievementFilterMode.Locked;
+                    _achSortMode = "Default";
+                    break;
+                case "FilterDlc":
+                    _achFilter = AchievementFilterMode.Dlc;
+                    _achSortMode = "Default";
+                    break;
+                case "FilterUltraRare":
+                    _achFilter = AchievementFilterMode.RarityUltraRare;
+                    _achSortMode = "RarityAsc";
+                    break;
+                case "FilterRare":
+                    _achFilter = AchievementFilterMode.RarityRare;
+                    _achSortMode = "RarityAsc";
+                    break;
+                case "FilterUncommon":
+                    _achFilter = AchievementFilterMode.RarityUncommon;
+                    _achSortMode = "RarityAsc";
+                    break;
+                case "FilterCommon":
+                    _achFilter = AchievementFilterMode.RarityCommon;
+                    _achSortMode = "RarityAsc";
+                    break;
+                case "FilterVeryCommon":
+                    _achFilter = AchievementFilterMode.RarityVeryCommon;
+                    _achSortMode = "RarityDesc";
+                    break;
+                default:
+                    _achFilter = AchievementFilterMode.All;
+                    _achSortMode = tag;
+                    break;
+            }
+
+            RebuildDisplayedAchievements(resetScroll: true);
         }
 
         private void BtnSelectVisibleAchievements_Click(object sender, RoutedEventArgs e)
@@ -573,8 +867,51 @@ namespace AchievementLauncher
 
         private static void OpenSteamOrWebUrl(string url)
         {
-            try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); }
-            catch (Exception ex) { LogCrash(ex); MessageBox.Show($"Не удалось открыть ссылку: {ex.Message}"); }
+            if (string.IsNullOrWhiteSpace(url)) return;
+
+            if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "rundll32.exe",
+                        Arguments = $"url.dll,FileProtocolHandler \"{url}\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                    return;
+                }
+                catch { }
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = url,
+                    UseShellExecute = true
+                });
+                return;
+            }
+            catch { }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = $"/c start \"\" \"{url.Replace("&", "^&")}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false
+                });
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                MessageBox.Show($"Не удалось открыть ссылку: {ex.Message}");
+            }
         }
 
         private static bool? TryCheckSteamworksSubscription(uint appId)
@@ -587,11 +924,6 @@ namespace AchievementLauncher
                 if (method == null || method.GetParameters().Length != 1) return null;
                 var pType = method.GetParameters()[0].ParameterType;
 
-                // Facepunch versions may expose AppId as a wrapper type without a public
-                // constructor. Never call Activator.CreateInstance(pType, appId): that
-                // throws MissingMethodException for Steamworks.AppId. Prefer a supported
-                // numeric argument or the type's public implicit conversion. If neither
-                // exists, fall back to the separate license check below.
                 object? arg = null;
                 if (pType == typeof(uint))
                 {
@@ -668,8 +1000,6 @@ namespace AchievementLauncher
             {
                 try
                 {
-                    // This is the definitive check for the app currently initialized in Steamworks.
-                    // A borrowed Family Sharing copy is valid access, not an unlicensed game.
                     if (SteamApps.IsSubscribedFromFamilySharing)
                     {
                         _currentGame.IsFromOtherAccount = true;
@@ -726,7 +1056,10 @@ namespace AchievementLauncher
         private void BtnOpenStorePage_Click(object sender, RoutedEventArgs e)
         {
             if (_currentGame == null) return;
-            OpenSteamOrWebUrl($"https://store.steampowered.com/app/{_currentGame.AppId}/");
+            string url = _settings.OpenLinksInSteam
+                ? $"steam://store/{_currentGame.AppId}"
+                : $"https://store.steampowered.com/app/{_currentGame.AppId}/";
+            OpenSteamOrWebUrl(url);
         }
 
         private bool IsSteamConnectedToCurrentGame() =>
@@ -766,9 +1099,6 @@ namespace AchievementLauncher
             if (hasGame && !_currentGameHasLicense && StatusText != null) StatusText.Text = "Нельзя запустить: нет лицензии на текущем аккаунте.";
         }
 
-        // Facepunch callbacks and all Steam API calls are kept on the WPF dispatcher thread.
-        // This avoids calling native Steamworks interfaces concurrently from the UI and
-        // Facepunch's background callback loop.
         private void StartSteamCallbackPump()
         {
             if (_steamCallbackTimer == null)
@@ -834,8 +1164,6 @@ namespace AchievementLauncher
 
                     if (await Task.WhenAny(shutdownTask, Task.Delay(700)) != shutdownTask)
                     {
-                        // Не освобождаем Steam-блокировку, пока Shutdown действительно не завершился.
-                        // Иначе следующая попытка Init может запуститься параллельно с Shutdown.
                         lockAcquired = false;
                         _ = shutdownTask.ContinueWith(
                             _ => _steamLock.Release(),
@@ -1139,6 +1467,10 @@ namespace AchievementLauncher
 
         private void SyncSettingsCheckboxes()
         {
+            if (FindName("ChkOpenLinksInSteam") is CheckBox openInSteamChk)
+                openInSteamChk.IsChecked = _settings.OpenLinksInSteam;
+            if (FindName("ChkPinAchievementsToTop") is CheckBox pinToTopChk)
+                pinToTopChk.IsChecked = _settings.PinAchievementsToTopOfList;
             if (ChkShowAppIds != null) ChkShowAppIds.IsChecked = _settings.ShowAppIds;
             if (ChkCompactGames != null) ChkCompactGames.IsChecked = _settings.CompactGamesList;
             if (ChkShowAchDescriptions != null) ChkShowAchDescriptions.IsChecked = _settings.ShowAchievementDescriptions;
@@ -1151,14 +1483,21 @@ namespace AchievementLauncher
         private void BtnResetSettings_Click(object sender, RoutedEventArgs e)
         {
             uint prevLastAppId = _settings.LastOpenedAppId;
+            var prevUserPins = _settings.PinnedAchievementsByUserApp;
+            var prevLegacyPins = _settings.PinnedAchievementsByApp;
             _isLoadingSettings = true;
-            _settings = new AppSettings { LastOpenedAppId = prevLastAppId };
+            _settings = new AppSettings
+            {
+                LastOpenedAppId = prevLastAppId,
+                PinnedAchievementsByUserApp = prevUserPins,
+                PinnedAchievementsByApp = prevLegacyPins
+            };
             SelectThemeComboItem(_settings.ThemeMode); SelectFpsComboItem(_settings.EffectsFps);
             SelectComboItemByTag(ParticleDensityComboBox, _settings.ParticleDensity, 1);
             SelectComboItemByTag(BitmapQualityComboBox, _settings.BitmapQuality, 1);
             SyncSettingsCheckboxes();
             _isLoadingSettings = false;
-            ApplyTheme(); ApplySettingsVisuals(); ApplyBitmapScalingSettings(); SaveSettings();
+            ApplyTheme(); ApplySettingsVisuals(); ApplyBitmapScalingSettings(); RebuildDisplayedAchievements(); SaveSettings();
             ShowToast("Настройки сброшены по умолчанию");
         }
 
@@ -1213,10 +1552,16 @@ namespace AchievementLauncher
                     loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LegacySettingsPath));
                     if (loaded != null) PrivacyStorageService.SaveProtectedJson(ProtectedSettingsPath, loaded);
                 }
-                if (loaded != null) _settings = loaded;
+                if (loaded != null)
+                {
+                    _settings = loaded;
+                    MigrateLegacyPinnedAchievements();
+                    _settings.PinnedAchievementsByApp ??= new Dictionary<uint, List<string>>();
+                }
             }
             catch { }
 
+            _settings.PinnedAchievementsByApp ??= new Dictionary<uint, List<string>>();
             _settings.EffectsFps = NormalizeFps(_settings.EffectsFps);
             SelectThemeComboItem(_settings.ThemeMode); SelectFpsComboItem(_settings.EffectsFps);
             SelectComboItemByTag(ParticleDensityComboBox, _settings.ParticleDensity, 1);
@@ -1240,6 +1585,7 @@ namespace AchievementLauncher
             var baseStyle = (Style)FindResource(typeof(ListBoxItem));
             var gameItemStyle = new Style(typeof(ListBoxItem), baseStyle);
             gameItemStyle.Setters.Add(new Setter(Control.PaddingProperty, _settings.CompactGamesList ? new Thickness(10, 4, 10, 4) : new Thickness(10, 8, 10, 8)));
+            gameItemStyle.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
             GamesList.ItemContainerStyle = gameItemStyle;
         }
 
@@ -1250,6 +1596,10 @@ namespace AchievementLauncher
 
         private void SettingChanged(object sender, RoutedEventArgs e)
         {
+            if (FindName("ChkOpenLinksInSteam") is CheckBox openInSteamChk)
+                _settings.OpenLinksInSteam = openInSteamChk.IsChecked == true;
+            if (FindName("ChkPinAchievementsToTop") is CheckBox pinToTopChk)
+                _settings.PinAchievementsToTopOfList = pinToTopChk.IsChecked == true;
             if (_isLoadingSettings) return;
             _settings.ShowAppIds = ChkShowAppIds?.IsChecked == true;
             _settings.CompactGamesList = ChkCompactGames?.IsChecked == true;
@@ -1262,14 +1612,24 @@ namespace AchievementLauncher
             ApplySettingsVisuals();
             var palette = ResolvePalette(_settings.ThemeMode, out _);
             ApplySeasonEffect(palette.EffectKind);
+            RebuildDisplayedAchievements();
             SaveSettings();
         }
 
         private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)
         {
-            if (_isDownloadingUpdate) { _updateCts?.Cancel(); if (UpdateStatusText != null) UpdateStatusText.Text = "Отмена загрузки..."; return; }
-            _updateCts?.Cancel(); _updateCts?.Dispose(); _updateCts = new CancellationTokenSource();
+            if (_isDownloadingUpdate)
+            {
+                _updateCts?.Cancel();
+                if (UpdateStatusText != null) UpdateStatusText.Text = "Отмена загрузки...";
+                return;
+            }
+
+            _updateCts?.Cancel();
+            _updateCts?.Dispose();
+            _updateCts = new CancellationTokenSource();
             var ct = _updateCts.Token;
+
             var btn = sender as Button;
             if (btn != null) btn.IsEnabled = false;
             if (UpdateStatusText != null) UpdateStatusText.Text = "Проверка обновлений...";
@@ -1283,31 +1643,138 @@ namespace AchievementLauncher
                     ShowToast($"Установлена актуальная версия {info.CurrentVersion}");
                     return;
                 }
-                string notesPart = string.IsNullOrWhiteSpace(info.ReleaseNotes) ? string.Empty : $"\n\nЧто нового:\n{info.ReleaseNotes.Trim()}";
-                if (MessageBox.Show($"Доступна версия {info.LatestVersion} (текущая: {info.CurrentVersion}).\nСкачать и запустить установщик?{notesPart}",
-                        "Обновление Achievement Launcher", MessageBoxButton.YesNo, MessageBoxImage.Information) != MessageBoxResult.Yes)
+
+                _pendingUpdateInfo = info;
+                if (UpdateStatusText != null) UpdateStatusText.Text = $"Доступна {info.LatestVersion}";
+
+                if (UpdateCurrentVersionText != null) UpdateCurrentVersionText.Text = info.CurrentVersion;
+                if (UpdateLatestVersionText != null) UpdateLatestVersionText.Text = info.LatestVersion;
+                if (UpdateReleaseNotesText != null)
                 {
-                    if (UpdateStatusText != null) UpdateStatusText.Text = $"Доступна {info.LatestVersion}";
-                    return;
+                    UpdateReleaseNotesText.Text = string.IsNullOrWhiteSpace(info.ReleaseNotes)
+                        ? "Улучшения стабильности и исправления ошибок."
+                        : info.ReleaseNotes.Trim();
                 }
-                _isDownloadingUpdate = true;
-                if (btn != null) { btn.Content = "Отменить"; btn.IsEnabled = true; }
-                var progress = new Progress<int>(pct => { if (UpdateStatusText != null) UpdateStatusText.Text = $"Скачивание {info.LatestVersion}: {pct}%"; });
-                string installerPath = await _updateService.DownloadInstallerAsync(info.DownloadUrl, info.AssetName, progress, ct);
+
+                ResetUpdateModalState();
+                if (UpdateOverlay != null) UpdateOverlay.Visibility = Visibility.Visible;
+            }
+            catch (OperationCanceledException)
+            {
+                if (UpdateStatusText != null) UpdateStatusText.Text = "Проверка отменена";
+                ShowToast("Проверка обновлений отменена");
+            }
+            catch (HttpRequestException ex)
+            {
+                LogCrash(ex);
+                if (UpdateStatusText != null) UpdateStatusText.Text = "Ошибка сети при проверке GitHub";
+                ShowToast("Не удалось связаться с GitHub Releases", isError: true);
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}";
+                ShowToast($"Ошибка обновления: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                if (btn != null && !_isDownloadingUpdate)
+                    btn.IsEnabled = true;
+            }
+        }
+
+        private void ResetUpdateModalState()
+        {
+            if (UpdateProgressPanel != null) UpdateProgressPanel.Visibility = Visibility.Collapsed;
+            if (UpdateProgressBar != null) UpdateProgressBar.Value = 0;
+            if (UpdateProgressPercentText != null) UpdateProgressPercentText.Text = "0%";
+            if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Скачивание установщика...";
+            if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = "Новая версия Achievement Launcher готова к установке";
+            if (BtnUpdateLater != null) { BtnUpdateLater.Content = "Позже"; BtnUpdateLater.IsEnabled = true; }
+            if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = "Обновить сейчас"; BtnInstallUpdate.IsEnabled = true; }
+            if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = true;
+        }
+
+        private async void BtnInstallUpdate_Click(object sender, RoutedEventArgs e)
+        {
+            if (_pendingUpdateInfo == null || _isDownloadingUpdate) return;
+
+            _updateCts?.Cancel();
+            _updateCts?.Dispose();
+            _updateCts = new CancellationTokenSource();
+            var ct = _updateCts.Token;
+
+            string downloadUrl = _pendingUpdateInfo.DownloadUrl;
+            string assetName = _pendingUpdateInfo.AssetName;
+            string latestVersion = _pendingUpdateInfo.LatestVersion;
+
+            _isDownloadingUpdate = true;
+            if (UpdateProgressPanel != null) UpdateProgressPanel.Visibility = Visibility.Visible;
+            if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = $"Загружаю версию {latestVersion}...";
+            if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = "Скачивание..."; BtnInstallUpdate.IsEnabled = false; }
+            if (BtnUpdateLater != null) BtnUpdateLater.Content = "Отменить";
+            if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = false;
+            if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Отменить"; BtnCheckUpdates.IsEnabled = true; }
+
+            try
+            {
+                var progress = new Progress<int>(pct =>
+                {
+                    if (UpdateProgressBar != null) UpdateProgressBar.Value = pct;
+                    if (UpdateProgressPercentText != null) UpdateProgressPercentText.Text = $"{pct}%";
+                    if (UpdateStatusText != null) UpdateStatusText.Text = $"Скачивание {latestVersion}: {pct}%";
+                });
+
+                string installerPath = await _updateService.DownloadInstallerAsync(downloadUrl, assetName, progress, ct);
+
+                if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Запуск установщика...";
                 if (UpdateStatusText != null) UpdateStatusText.Text = "Запуск установщика...";
                 ShowToast("Запускаю установщик обновления...");
                 GitHubUpdateService.LaunchInstallerAndExit(installerPath);
             }
-            catch (OperationCanceledException) { if (UpdateStatusText != null) UpdateStatusText.Text = "Проверка/загрузка отменена"; ShowToast("Обновление отменено"); }
-            catch (HttpRequestException ex) { LogCrash(ex); if (UpdateStatusText != null) UpdateStatusText.Text = "Ошибка сети при проверке GitHub"; ShowToast("Не удалось связаться с GitHub Releases", isError: true); }
-            catch (Exception ex) { LogCrash(ex); if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}"; ShowToast($"Ошибка обновления: {ex.Message}", isError: true); }
+            catch (OperationCanceledException)
+            {
+                if (UpdateStatusText != null) UpdateStatusText.Text = "Загрузка отменена";
+                ShowToast("Загрузка обновления отменена");
+                ResetUpdateModalState();
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}";
+                ShowToast($"Ошибка загрузки: {ex.Message}", isError: true);
+                ResetUpdateModalState();
+            }
             finally
             {
                 _isDownloadingUpdate = false;
-                if (btn != null) { btn.Content = "Проверить обновления"; btn.IsEnabled = true; }
-                _updateCts?.Dispose(); _updateCts = null;
+                if (BtnCheckUpdates != null)
+                {
+                    BtnCheckUpdates.Content = "Проверить";
+                    BtnCheckUpdates.IsEnabled = true;
+                }
+                _updateCts?.Dispose();
+                _updateCts = null;
             }
         }
+
+        private void BtnCloseUpdateModal_Click(object sender, RoutedEventArgs e)
+        {
+            if (_isDownloadingUpdate)
+            {
+                _updateCts?.Cancel();
+                return;
+            }
+            if (UpdateOverlay != null) UpdateOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void UpdateOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (!_isDownloadingUpdate && UpdateOverlay != null)
+                UpdateOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void UpdateCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
 
         private async void BtnClearIconCache_Click(object sender, RoutedEventArgs e)
         {
@@ -1404,8 +1871,6 @@ namespace AchievementLauncher
             }
             catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка загрузки игр: {ex.Message}"; return; }
 
-            // Определяем тип приложения в Steam Store API для всей локально найденной библиотеки.
-            // Это необходимо, чтобы демо-версии попадали в отдельную вкладку, даже если их не открывали вручную.
             _gameTypeScanCts?.Cancel();
             _gameTypeScanCts?.Dispose();
             _gameTypeScanCts = new CancellationTokenSource();
@@ -1439,12 +1904,14 @@ namespace AchievementLauncher
                     if (ct.IsCancellationRequested) return;
                     await Dispatcher.InvokeAsync(() =>
                     {
-                        // Store API can identify DLC/tools/other non-game entries. Keep only game/demo.
+                        bool removed = false;
                         if (!game.IsValidGame)
-                            _allGames.RemoveAll(g => g.AppId == game.AppId);
+                            removed = _allGames.RemoveAll(g => g.AppId == game.AppId) > 0;
 
-                        ApplyGamesFilter();
                         completed++;
+                        if (removed || completed % 10 == 0)
+                            ApplyGamesFilter();
+
                         if (StatusText != null && completed < pending.Count)
                             StatusText.Text = $"Определение типов игр: {completed}/{pending.Count}… · демо: {_allGames.Count(g => g.IsDemo)}";
                     }, DispatcherPriority.Background);
@@ -1634,29 +2101,137 @@ namespace AchievementLauncher
                         _manifestCache[appId] = new Dictionary<string, AchievementIconManifestEntry>(manifest, StringComparer.OrdinalIgnoreCase);
                 }
 
-                if (manifest == null || manifest.Count == 0)
+                bool needsXmlMetadata = manifest == null || manifest.Count == 0 ||
+                    manifest.Values.Any(v => string.IsNullOrWhiteSpace(v.Name) && string.IsNullOrWhiteSpace(v.Description));
+
+                List<AchievementItem> items;
+                if (needsXmlMetadata)
                 {
-                    ClearAchievementsList();
-                    if (StatusText != null) StatusText.Text = "Нажмите «Подключиться к игре» для загрузки достижений или «Запустить игру».";
-                    return;
+                    if (StatusText != null) StatusText.Text = "Загрузка названий и описаний из Steam Community...";
+                    var xmlItems = await FetchPublicAchievementsFromXmlAsync(appId, manifest, ct);
+
+                    if (ct.IsCancellationRequested || _lastSelectedAppId != appId) return;
+
+                    if (xmlItems.Count > 0)
+                    {
+                        items = xmlItems;
+                    }
+                    else if (manifest != null && manifest.Count > 0)
+                    {
+                        items = manifest.Select(kv => new AchievementItem
+                        {
+                            Id = kv.Key,
+                            Name = string.IsNullOrWhiteSpace(kv.Value.Name) ? kv.Key : kv.Value.Name!,
+                            Description = kv.Value.Description ?? string.Empty,
+                            IsUnlocked = false,
+                            IsHidden = false,
+                            IsDlcAchievement = DetectDlcAchievement(kv.Key, kv.Value.Description ?? string.Empty)
+                        }).ToList();
+                    }
+                    else
+                    {
+                        ClearAchievementsList();
+                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
+                        if (StatusText != null) StatusText.Text = "Без запуска не удалось получить список достижений. Нажмите «Подключиться к игре».";
+                        return;
+                    }
+                }
+                else
+                {
+                    items = manifest!.Select(kv => new AchievementItem
+                    {
+                        Id = kv.Key,
+                        Name = string.IsNullOrWhiteSpace(kv.Value.Name) ? kv.Key : kv.Value.Name!,
+                        Description = kv.Value.Description ?? string.Empty,
+                        IsUnlocked = false,
+                        IsHidden = false,
+                        IsDlcAchievement = DetectDlcAchievement(kv.Key, kv.Value.Description ?? string.Empty)
+                    }).ToList();
                 }
 
-                var items = manifest.Select(kv => new AchievementItem
-                {
-                    Id = kv.Key,
-                    Name = kv.Key,
-                    Description = string.Empty,
-                    IsUnlocked = false,
-                    IsDlcAchievement = DetectDlcAchievement(kv.Key, string.Empty)
-                }).ToList();
-
                 ReplaceAchievementsList(items);
-                if (StatusText != null) StatusText.Text = $"Показан кэш достижений ({_achievements.Count}). Нажмите «Подключиться к игре».";
+                if (StatusText != null) StatusText.Text = $"Показаны публичные достижения ({_achievements.Count}). Нажмите «Подключиться к игре» для статуса и скрытых.";
 
                 _ = LoadAchievementIconsAsync(appId, _achievements.ToList(), ct);
                 _ = LoadRarityForCurrentAchievementsAsync(appId, ct);
             }
+            catch (OperationCanceledException) { }
             catch (Exception ex) { LogCrash(ex); }
+        }
+
+        private async Task<List<AchievementItem>> FetchPublicAchievementsFromXmlAsync(
+            uint appId,
+            Dictionary<string, AchievementIconManifestEntry>? existingManifest,
+            CancellationToken ct)
+        {
+            var result = new List<AchievementItem>();
+            var mergedManifest = existingManifest != null
+                ? new Dictionary<string, AchievementIconManifestEntry>(existingManifest, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, AchievementIconManifestEntry>(StringComparer.OrdinalIgnoreCase);
+
+            try
+            {
+                string xml = await _iconHttpClient.GetStringAsync(
+                    $"https://steamcommunity.com/stats/{appId}/achievements/?xml=1", ct);
+                var doc = XDocument.Parse(xml);
+
+                foreach (var node in doc.Descendants().Where(x =>
+                             string.Equals(x.Name.LocalName, "achievement", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string? apiName = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "apiname", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+                    if (string.IsNullOrWhiteSpace(apiName)) continue;
+
+                    string name = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "name", StringComparison.OrdinalIgnoreCase))?.Value?.Trim() ?? apiName;
+                    string desc = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "description", StringComparison.OrdinalIgnoreCase))?.Value?.Trim() ?? string.Empty;
+                    string? closed = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "iconClosed", StringComparison.OrdinalIgnoreCase))?.Value;
+                    string? open = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "iconOpen", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(x.Name.LocalName, "iconOpened", StringComparison.OrdinalIgnoreCase))?.Value;
+
+                    if (!mergedManifest.TryGetValue(apiName, out var entry))
+                    {
+                        entry = new AchievementIconManifestEntry();
+                        mergedManifest[apiName] = entry;
+                    }
+
+                    entry.Open = string.IsNullOrWhiteSpace(entry.Open) ? NormalizeIconUrl(closed) : entry.Open;
+                    entry.Closed = string.IsNullOrWhiteSpace(entry.Closed) ? NormalizeIconUrl(open) : entry.Closed;
+                    entry.Name = string.IsNullOrWhiteSpace(name) ? apiName : name;
+                    entry.Description = desc;
+
+                    result.Add(new AchievementItem
+                    {
+                        Id = apiName,
+                        Name = entry.Name,
+                        Description = desc,
+                        IsUnlocked = false,
+                        IsHidden = false,
+                        IsDlcAchievement = DetectDlcAchievement(apiName, desc)
+                    });
+                }
+
+                if (mergedManifest.Count > 0)
+                {
+                    _manifestCache[appId] = mergedManifest;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            Directory.CreateDirectory(IconsCacheDir);
+                            await File.WriteAllTextAsync(GetManifestCachePath(appId), JsonSerializer.Serialize(mergedManifest));
+                        }
+                        catch { }
+                    });
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception ex) { LogCrash(ex); }
+
+            return result;
         }
 
         private void ClearAchievementsList()
@@ -1666,6 +2241,8 @@ namespace AchievementLauncher
 
             _achievements.Clear();
             _displayedAchievements.Clear();
+            RefreshPinnedAchievementBar();
+            UpdateEmptyAchievementsOverlay(requiresLaunchToView: false);
 
             if (AchievementsList != null && !ReferenceEquals(AchievementsList.ItemsSource, _displayedAchievements))
                 AchievementsList.ItemsSource = _displayedAchievements;
@@ -1683,6 +2260,8 @@ namespace AchievementLauncher
                     item.PropertyChanged += AchievementItem_PropertyChanged;
                     _achievements.Add(item);
                 }
+                uint appId = _currentGame?.AppId ?? _lastSelectedAppId;
+                ApplyPinnedStateForApp(appId, items);
                 RebuildDisplayedAchievements(resetScroll: true);
             }
             finally { _isSyncingAchievements = false; }
@@ -1760,45 +2339,82 @@ namespace AchievementLauncher
                 catch { }
             }
 
-            try
+            foreach (string lang in new[] { "russian", "english" })
             {
-                string raw = await _iconHttpClient.GetStringAsync($"https://store.steampowered.com/api/appdetails?appids={game.AppId}&l=russian", ct);
-                using var doc = JsonDocument.Parse(raw);
-                if (doc.RootElement.TryGetProperty(game.AppId.ToString(), out var appNode) &&
-                    appNode.TryGetProperty("success", out var succ) && succ.GetBoolean() &&
-                    appNode.TryGetProperty("data", out var data))
+                try
                 {
-                    if (data.TryGetProperty("type", out var typeEl))
-                        game.StoreType = typeEl.GetString()?.ToLowerInvariant() ?? string.Empty;
-                    if (data.TryGetProperty("name", out var nameEl) && !string.IsNullOrWhiteSpace(nameEl.GetString())) game.Name = nameEl.GetString()!;
-                    if (data.TryGetProperty("short_description", out var descEl)) game.ShortDescription = WebUtility.HtmlDecode(descEl.GetString() ?? string.Empty).Trim();
-                    if (data.TryGetProperty("header_image", out var imgEl) && !string.IsNullOrWhiteSpace(imgEl.GetString())) game.HeaderImageUrl = imgEl.GetString()!;
-                    if (data.TryGetProperty("developers", out var devsEl) && devsEl.ValueKind == JsonValueKind.Array && devsEl.GetArrayLength() > 0) game.Developer = devsEl[0].GetString() ?? string.Empty;
-                    if (data.TryGetProperty("release_date", out var relEl) && relEl.TryGetProperty("date", out var dateEl)) game.ReleaseDate = dateEl.GetString() ?? string.Empty;
-                    game.DetailsLoaded = true;
+                    string raw = await _iconHttpClient.GetStringAsync(
+                        $"https://store.steampowered.com/api/appdetails?appids={game.AppId}&l={lang}", ct);
+                    using var doc = JsonDocument.Parse(raw);
+                    if (doc.RootElement.TryGetProperty(game.AppId.ToString(), out var appNode) &&
+                        appNode.TryGetProperty("success", out var succ) && succ.GetBoolean() &&
+                        appNode.TryGetProperty("data", out var data))
+                    {
+                        if (data.TryGetProperty("type", out var typeEl) && string.IsNullOrWhiteSpace(game.StoreType))
+                            game.StoreType = typeEl.GetString()?.ToLowerInvariant() ?? string.Empty;
+                        if (data.TryGetProperty("name", out var nameEl) && !string.IsNullOrWhiteSpace(nameEl.GetString()))
+                            game.Name = nameEl.GetString()!;
+                        if (data.TryGetProperty("short_description", out var descEl) && !string.IsNullOrWhiteSpace(descEl.GetString()))
+                            game.ShortDescription = WebUtility.HtmlDecode(descEl.GetString() ?? string.Empty).Trim();
+                        if (data.TryGetProperty("header_image", out var imgEl) && !string.IsNullOrWhiteSpace(imgEl.GetString()))
+                            game.HeaderImageUrl = imgEl.GetString()!;
+                        if (data.TryGetProperty("developers", out var devsEl) && devsEl.ValueKind == JsonValueKind.Array && devsEl.GetArrayLength() > 0 && string.IsNullOrWhiteSpace(game.Developer))
+                            game.Developer = devsEl[0].GetString() ?? string.Empty;
+                        if (data.TryGetProperty("release_date", out var relEl) && relEl.TryGetProperty("date", out var dateEl) && string.IsNullOrWhiteSpace(game.ReleaseDate))
+                            game.ReleaseDate = dateEl.GetString() ?? string.Empty;
 
-                    var toCache = new CachedGameDetails { Name = game.Name, Developer = game.Developer, ReleaseDate = game.ReleaseDate, ShortDescription = game.ShortDescription, HeaderImageUrl = game.HeaderImageUrl, StoreType = game.StoreType };
-                    _ = Task.Run(async () => { try { await File.WriteAllTextAsync(cachePath, JsonSerializer.Serialize(toCache)); } catch { } });
+                        if (!string.IsNullOrWhiteSpace(game.ShortDescription))
+                            break;
+                    }
                 }
+                catch { }
             }
-            catch { }
+
+            if (!string.IsNullOrWhiteSpace(game.Name) && !game.Name.StartsWith("Игра (AppID", StringComparison.OrdinalIgnoreCase))
+            {
+                game.DetailsLoaded = true;
+                var toCache = new CachedGameDetails
+                {
+                    Name = game.Name,
+                    Developer = game.Developer,
+                    ReleaseDate = game.ReleaseDate,
+                    ShortDescription = game.ShortDescription,
+                    HeaderImageUrl = game.HeaderImageUrl,
+                    StoreType = game.StoreType
+                };
+                _ = Task.Run(async () => { try { await File.WriteAllTextAsync(cachePath, JsonSerializer.Serialize(toCache)); } catch { } });
+            }
         }
 
         private async Task LoadDetailsAsync(SteamGame game, CancellationToken ct)
         {
             try
             {
-                if (game.DetailsLoaded && !string.IsNullOrWhiteSpace(game.ShortDescription)) { UpdateMetaAndDescription(game); return; }
+                if (game.DetailsLoaded && !string.IsNullOrWhiteSpace(game.ShortDescription) &&
+                    !game.Name.StartsWith("Игра (AppID", StringComparison.OrdinalIgnoreCase))
+                {
+                    UpdateMetaAndDescription(game);
+                    return;
+                }
+
                 UpdateMetaAndDescription(game, isLoading: true);
                 using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                linkedCts.CancelAfter(TimeSpan.FromSeconds(2.5));
+                linkedCts.CancelAfter(TimeSpan.FromSeconds(6.0));
                 await FetchStoreDetailsFastAsync(game, linkedCts.Token);
+
                 if (ct.IsCancellationRequested || _lastSelectedAppId != game.AppId) return;
                 if (SelectedGameTitle != null) SelectedGameTitle.Text = game.Name ?? string.Empty;
                 UpdateMetaAndDescription(game);
-                if (!_bannerCache.ContainsKey(game.AppId) && !string.IsNullOrWhiteSpace(game.HeaderImageUrl)) _ = LoadBannerAsync(game);
+                ApplyGamesFilter();
+
+                if (!_bannerCache.ContainsKey(game.AppId) && !string.IsNullOrWhiteSpace(game.HeaderImageUrl))
+                    _ = LoadBannerAsync(game);
             }
-            catch (Exception ex) { LogCrash(ex); if (_lastSelectedAppId == game.AppId) UpdateMetaAndDescription(game); }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (_lastSelectedAppId == game.AppId) UpdateMetaAndDescription(game);
+            }
         }
 
         private static List<Achievement> SafeReadSteamAchievements()
@@ -1867,7 +2483,6 @@ namespace AchievementLauncher
 
                     if (await Task.WhenAny(shutdownTask, Task.Delay(800, ct)) != shutdownTask)
                     {
-                        // Не запускаем новый Init, пока старый SteamClient.Shutdown ещё выполняется.
                         lockAcquired = false;
                         _ = shutdownTask.ContinueWith(
                             _ => _steamLock.Release(),
@@ -1879,7 +2494,10 @@ namespace AchievementLauncher
                         if (StatusText != null)
                             StatusText.Text = "Отключение предыдущей игры заняло слишком много времени. Повторите подключение.";
                         if (_achievements.Count == 0)
+                        {
                             await LoadAchievementsFallbackPreviewAsync(appId);
+                            UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
+                        }
                         return;
                     }
 
@@ -1890,7 +2508,6 @@ namespace AchievementLauncher
                 Exception? initError = null;
                 uint initializedAppId = 0;
 
-                // Подписываемся до Init, чтобы не пропустить быстрый callback со статистикой.
                 statsReceivedTcs = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
                 TaskCompletionSource<Result> statsSignal = statsReceivedTcs;
                 statsReceivedHandler = (steamId, result) =>
@@ -1906,13 +2523,8 @@ namespace AchievementLauncher
                     {
                         Environment.SetEnvironmentVariable("SteamAppId", appId.ToString());
                         Environment.SetEnvironmentVariable("SteamGameId", appId.ToString());
-                        // callbacks будут обрабатываться таймером WPF на одном потоке
-                        // с командами Steam API. Это исключает одновременный доступ к
-                        // нативному Steamworks из фонового callback-потока и UI-потока.
                         SteamClient.Init(appId, asyncCallbacks: false);
                         initializedAppId = appId;
-                        // RequestCurrentStats в актуальных версиях Facepunch.Steamworks устарел
-                        // и больше не нужен: Steam синхронизирует данные автоматически.
                         initOk = true;
                     }
                     catch (Exception ex) { initError = ex; }
@@ -1921,10 +2533,6 @@ namespace AchievementLauncher
                 if (await Task.WhenAny(initTask, Task.Delay(2500, ct)) != initTask)
                 {
                     _connectedAppId = 0;
-
-                    // SteamClient.Init не поддерживает CancellationToken. Если тайм-аут сработал,
-                    // оставляем блокировку занятой до фактического завершения Init, а затем
-                    // закрываем возможную поздно созданную сессию. Это исключает гонку с новым Init.
                     lockAcquired = false;
                     _ = initTask.ContinueWith(
                         _ =>
@@ -1950,7 +2558,11 @@ namespace AchievementLauncher
                         TaskScheduler.Default);
 
                     if (StatusText != null) StatusText.Text = $"Таймаут подключения к Steam (AppID {appId}).";
-                    if (_achievements.Count == 0) await LoadAchievementsFallbackPreviewAsync(appId);
+                    if (_achievements.Count == 0)
+                    {
+                        await LoadAchievementsFallbackPreviewAsync(appId);
+                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
+                    }
                     return;
                 }
 
@@ -1976,7 +2588,6 @@ namespace AchievementLauncher
 
                 if (ct.IsCancellationRequested || generation != _connectGeneration || _lastSelectedAppId != appId)
                 {
-                    // Не отпускаем _steamLock, пока отложенный Shutdown не завершится.
                     await Task.Run(() =>
                     {
                         try
@@ -2002,16 +2613,16 @@ namespace AchievementLauncher
                 _connectedAppId = initializedAppId;
                 StartSteamCallbackPump();
 
-                // Steam асинхронно возвращает статистику пользователя. Не читаем список
-                // достижений до получения callback этой попытки подключения.
-                // RunCallbacks вызывается таймером WPF каждые 16 мс.
                 Task<Result> statsTask = statsReceivedTcs!.Task;
                 Task statsTimeoutTask = Task.Delay(TimeSpan.FromSeconds(10), ct);
                 if (await Task.WhenAny(statsTask, statsTimeoutTask) != statsTask)
                 {
                     ct.ThrowIfCancellationRequested();
                     if (_achievements.Count == 0)
+                    {
                         await LoadAchievementsFallbackPreviewAsync(appId);
+                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
+                    }
                     if (StatusText != null)
                         StatusText.Text = "Steam не ответил на запрос статистики за 10 секунд. Проверьте подключение к Steam и попробуйте ещё раз.";
                     return;
@@ -2024,7 +2635,10 @@ namespace AchievementLauncher
                 if (statsResult != Result.OK)
                 {
                     if (_achievements.Count == 0)
+                    {
                         await LoadAchievementsFallbackPreviewAsync(appId);
+                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
+                    }
                     if (StatusText != null)
                         StatusText.Text = $"Steam не смог загрузить статистику: {statsResult}. Проверьте аккаунт и доступ к игре.";
                     return;
@@ -2032,6 +2646,9 @@ namespace AchievementLauncher
 
                 List<Achievement> rawList = SafeReadSteamAchievements();
                 FillAchievementsList(rawList);
+                ApplyPinnedStateForApp(appId, _achievements);
+                RebuildDisplayedAchievements();
+                RefreshPinnedAchievementBar();
                 _ = LoadRarityForCurrentAchievementsAsync(appId, _iconCts?.Token ?? CancellationToken.None);
             }
             catch (OperationCanceledException)
@@ -2045,7 +2662,11 @@ namespace AchievementLauncher
                 if (_lastSelectedAppId == appId)
                 {
                     if (StatusText != null) StatusText.Text = $"Не удалось подключиться к Steam ({ex.Message}).";
-                    if (_achievements.Count == 0) await LoadAchievementsFallbackPreviewAsync(appId);
+                    if (_achievements.Count == 0)
+                    {
+                        await LoadAchievementsFallbackPreviewAsync(appId);
+                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
+                    }
                 }
             }
             finally
@@ -2053,7 +2674,6 @@ namespace AchievementLauncher
                 if (statsReceivedHandler != null)
                     SteamUserStats.OnUserStatsReceived -= statsReceivedHandler;
 
-                // Старый запрос не должен сбрасывать индикатор нового подключения.
                 if (generation == _connectGeneration)
                 {
                     _isConnectingSteam = false;
@@ -2112,6 +2732,7 @@ namespace AchievementLauncher
                     Description = desc,
                     IsUnlocked = isUnlocked,
                     UnlockTime = isUnlocked ? ach.UnlockTime : null,
+                    IsHidden = string.IsNullOrWhiteSpace(desc),
                     IsDlcAchievement = DetectDlcAchievement(achId, desc),
                     RawAchievement = ach
                 });
@@ -2134,7 +2755,7 @@ namespace AchievementLauncher
             uint appId = _lastSelectedAppId;
             if (appId == 0 || _isSyncingAchievements) return;
             ApplyAchievementIconForState(appId, item);
-            if (_achFilter is AchievementFilterMode.Unlocked or AchievementFilterMode.Locked || ChkPinUnlocked?.IsChecked == true)
+            if (_achFilter is AchievementFilterMode.Unlocked or AchievementFilterMode.Locked)
                 RebuildDisplayedAchievements();
             int unlockedNow = _achievements.Count(a => a.IsUnlocked);
             if (StatusText != null)
@@ -2179,7 +2800,7 @@ namespace AchievementLauncher
             await _steamLock.WaitAsync();
             try
             {
-                if (!SteamClient.IsValid || _connectedAppId != expectedAppId || _lastSelectedAppId != expectedAppId) return;
+                if (!SteamClient.IsValid || _currentGame == null || _connectedAppId != expectedAppId || _lastSelectedAppId != expectedAppId) return;
                 var fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
                 bool anyChanged = false;
                 foreach (var item in _achievements)
@@ -2191,7 +2812,6 @@ namespace AchievementLauncher
                 if (anyChanged)
                 {
                     SteamUserStats.StoreStats();
-                    // Callbacks are processed by Facepunch's background loop.
                     await Task.Delay(300);
                 }
                 fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
@@ -2218,7 +2838,6 @@ namespace AchievementLauncher
         private static string GetIconCachePath(uint appId, string achId, bool isUnlocked) =>
             System.IO.Path.Combine(IconsCacheDir, $"{appId}_{Regex.Replace(achId ?? "unknown", @"[^\w\-]", "_")}_v4_{(isUnlocked ? "o" : "c")}.png");
 
-        // v4 invalidates icon files/manifests produced by the old HTML parser.
         private static string GetManifestCachePath(uint appId) => System.IO.Path.Combine(IconsCacheDir, $"{appId}_manifest_v4.json");
         private static string? PickIconUrl(AchievementIconManifestEntry? entry, bool isUnlocked) => entry == null ? null : (isUnlocked ? (entry.Open ?? entry.Closed) : (entry.Closed ?? entry.Open));
 
@@ -2238,8 +2857,6 @@ namespace AchievementLauncher
             var emitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (emitted.Add(uri.ToString())) yield return uri.ToString();
 
-            // Старые адреса Steam Community продолжают работать, но часть контента
-            // постепенно переезжает на shared.fastly.steamstatic.com.
             string path = uri.AbsolutePath;
             if (path.Contains("/steamcommunity/public/images/apps/", StringComparison.OrdinalIgnoreCase))
             {
@@ -2283,8 +2900,6 @@ namespace AchievementLauncher
             Dictionary<string, AchievementIconManifestEntry> manifest,
             CancellationToken ct)
         {
-            // Старый /stats endpoint и новый публичный /achievements endpoint
-            // отличаются разметкой в зависимости от игры и версии страницы Steam.
             string[] pageUrls =
             {
                 $"https://steamcommunity.com/achievements/{appId}?l={lang}",
@@ -2327,8 +2942,6 @@ namespace AchievementLauncher
 
                 if (string.IsNullOrWhiteSpace(html)) continue;
 
-                // Steam использует achieveRow, но иногда меняет дополнительные
-                // классы и переносит картинки в data-src/data-original.
                 var rows = Regex.Matches(
                     html,
                     @"<(?:div|li|article)\b(?=[^>]*class\s*=\s*[""'][^""']*\b(?:achieveRow|achievementRow|achievement-row)\b[^""']*[""'])[^>]*>.*?(?=<(?:div|li|article)\b(?=[^>]*class\s*=\s*[""'][^""']*\b(?:achieveRow|achievementRow|achievement-row)\b[^""']*[""'])|</body>)",
@@ -2357,7 +2970,6 @@ namespace AchievementLauncher
 
                     if (targets.Count == 0 && byId.Count > 0)
                     {
-                        // Некоторые шаблоны помещают API-имя в id/class, а не data-*.
                         foreach (var pair in byId)
                             if (Regex.IsMatch(block, $@"(?<![A-Za-z0-9_]){Regex.Escape(pair.Key)}(?![A-Za-z0-9_])", RegexOptions.IgnoreCase))
                                 targets.Add(pair.Value);
@@ -2368,8 +2980,6 @@ namespace AchievementLauncher
                         AddIconUrlForTargets(manifest, targets, imageUrl);
                 }
 
-                // Запасной разбор оставшихся достижений запускаем и тогда, когда Steam
-                // сохранил achieveRow, но перенёс картинку/название в соседний элемент.
                 var missingItems = items.Where(item =>
                     !manifest.TryGetValue(item.Id, out var saved) ||
                     (string.IsNullOrWhiteSpace(saved.Open) && string.IsNullOrWhiteSpace(saved.Closed))).ToList();
@@ -2491,9 +3101,6 @@ namespace AchievementLauncher
                     manifest[item.Id] = entry;
                 }
 
-                // В HTML часто выводится только текущее состояние достижения.
-                // Сохраняем картинку в соответствующий слот; PickIconUrl сам
-                // использует второй вариант, если Steam отдал только один.
                 if (isLockedImage || !item.IsUnlocked) entry.Closed ??= imageUrl;
                 else entry.Open ??= imageUrl;
             }
@@ -2531,8 +3138,6 @@ namespace AchievementLauncher
 
                 var targets = new List<AchievementItem>();
 
-                // New Steam achievement pages expose the achievement title in alt/title
-                // on the CDN image. This is more stable than relying on legacy achieveRow.
                 string imageLabel = ExtractImageLabel(image.Value);
                 string imageLabelKey = AchievementRarityService.NormalizeTitle(imageLabel);
                 if (!string.IsNullOrWhiteSpace(imageLabelKey) && byTitle.TryGetValue(imageLabelKey, out var altTargets))
@@ -2600,8 +3205,6 @@ namespace AchievementLauncher
                     }
                 }
 
-                // Не возвращаем неполный кэш: раньше одна найденная иконка блокировала
-                // поиск остальных навсегда. Теперь кэш объединяется с новыми результатами.
                 if (_manifestCache.TryGetValue(appId, out var memoryManifest)) MergeInto(memoryManifest);
 
                 string manifestPath = GetManifestCachePath(appId);
@@ -2650,10 +3253,6 @@ namespace AchievementLauncher
 
                                 xmlManifest[apiName] = new AchievementIconManifestEntry
                                 {
-                                    // В Steam XML iconClosed — цветная иконка полученного
-                                    // достижения, iconOpen — серая иконка закрытого.
-                                    // Модель приложения хранит их как Open (разблокировано)
-                                    // и Closed (заблокировано).
                                     Open = NormalizeIconUrl(closed),
                                     Closed = NormalizeIconUrl(open)
                                 };
@@ -2761,8 +3360,6 @@ namespace AchievementLauncher
                 foreach (var (item, bmp) in diskHits) item.Icon = bmp;
                 if (toLoad.Count == 0) return;
 
-                // Steamworks can provide the real achievement icon directly. This avoids
-                // depending on fragile HTML scraping of the community achievement page.
                 if (SteamClient.IsValid && _connectedAppId == appId && _lastSelectedAppId == appId)
                 {
                     var visibleIds = new HashSet<string>(GetVisibleAndNearbyItems(16)
@@ -2808,10 +3405,6 @@ namespace AchievementLauncher
             if (!_inFlightIcons.TryAdd(flightKey, 0)) return false;
             try
             {
-                // GetIconAsync waits for Steam's UserAchievementIconFetched callback.
-                // The WPF DispatcherTimer above continues to pump RunCallbacks while this awaits.
-                // Facepunch 2.3.3 returns a nullable Image: null means Steam did not
-                // provide an icon (for example, when the callback times out).
                 Steamworks.Data.Image? imageResult = await item.RawAchievement.GetIconAsync(8000);
                 if (!imageResult.HasValue) return false;
 
@@ -2825,7 +3418,6 @@ namespace AchievementLauncher
                 int length = checked(stride * height);
                 if (image.Data.Length < length) return false;
 
-                // Steam returns RGBA; WPF's Bgra32 requires red and blue to be swapped.
                 byte[] bgra = new byte[length];
                 for (int i = 0; i < length; i += 4)
                 {
@@ -2926,7 +3518,7 @@ namespace AchievementLauncher
             {
                 using var ms = new MemoryStream(bytes);
                 var bitmap = new BitmapImage();
-                bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = 64; bitmap.StreamSource = ms; bitmap.EndInit(); bitmap.Freeze();
+                bitmap.BeginInit(); bitmap.CacheOption = BitmapCacheOption.OnLoad; bitmap.DecodePixelWidth = 320; bitmap.StreamSource = ms; bitmap.EndInit(); bitmap.Freeze();
                 return bitmap;
             }
             catch { return null; }
@@ -2978,20 +3570,21 @@ namespace AchievementLauncher
 
         private async void BtnLockAll_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsSteamConnectedToCurrentGame())
+            var currentGame = _currentGame;
+            if (currentGame == null || !IsSteamConnectedToCurrentGame())
             {
                 MessageBox.Show("Сначала подключитесь к выбранной игре через «Действия → Подключиться к игре».");
                 return;
             }
 
-            uint expectedAppId = _currentGame!.AppId;
-            if (_settings.ConfirmBulkActions && MessageBox.Show($"Сбросить все достижения для «{_currentGame.Name}»?", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            uint expectedAppId = currentGame.AppId;
+            if (_settings.ConfirmBulkActions && MessageBox.Show($"Сбросить все достижения для «{currentGame.Name}»?", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
             _autoSaveTimer?.Stop();
             await _steamLock.WaitAsync();
             try
             {
-                if (!IsSteamConnectedToCurrentGame() || _currentGame!.AppId != expectedAppId)
+                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
                 {
                     if (StatusText != null) StatusText.Text = "Выбранная игра изменилась. Подключитесь к ней ещё раз.";
                     return;
@@ -3000,9 +3593,8 @@ namespace AchievementLauncher
                 foreach (var ach in SafeReadSteamAchievements()) if (ach.State) ach.Clear();
                 SteamUserStats.ResetAll(false);
                 bool stored = SteamUserStats.StoreStats();
-                // Allow the automatic callback loop to process StoreStats completion.
                 await Task.Delay(500);
-                if (!IsSteamConnectedToCurrentGame() || _currentGame!.AppId != expectedAppId)
+                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
                 {
                     if (StatusText != null) StatusText.Text = "Сессия Steam изменилась до завершения сброса.";
                     return;
@@ -3031,18 +3623,19 @@ namespace AchievementLauncher
 
         private async void BtnSave_Click(object sender, RoutedEventArgs e)
         {
-            if (!IsSteamConnectedToCurrentGame())
+            var currentGame = _currentGame;
+            if (currentGame == null || !IsSteamConnectedToCurrentGame())
             {
                 MessageBox.Show("Сначала подключитесь к выбранной игре через «Действия → Подключиться к игре».");
                 return;
             }
 
-            uint expectedAppId = _currentGame!.AppId;
+            uint expectedAppId = currentGame.AppId;
             _autoSaveTimer?.Stop();
             await _steamLock.WaitAsync();
             try
             {
-                if (!IsSteamConnectedToCurrentGame() || _currentGame!.AppId != expectedAppId)
+                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
                 {
                     if (StatusText != null) StatusText.Text = "Выбранная игра изменилась. Подключитесь к ней ещё раз.";
                     return;
@@ -3055,9 +3648,8 @@ namespace AchievementLauncher
                     if (item.IsUnlocked && !ach.State) ach.Trigger(); else if (!item.IsUnlocked && ach.State) ach.Clear();
                 }
                 SteamUserStats.StoreStats();
-                // Allow the automatic callback loop to process StoreStats completion.
                 await Task.Delay(300);
-                if (!IsSteamConnectedToCurrentGame() || _currentGame!.AppId != expectedAppId)
+                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
                 {
                     if (StatusText != null) StatusText.Text = "Сессия Steam изменилась до завершения сохранения.";
                     return;
@@ -3084,12 +3676,340 @@ namespace AchievementLauncher
             finally { _steamLock.Release(); }
         }
 
+        private void AchievementIcon_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            if (sender is not FrameworkElement fe || fe.DataContext is not AchievementItem item)
+                return;
+
+            OpenAchievementDetails(item);
+        }
+
+        private void OpenAchievementDetails(AchievementItem item)
+        {
+            _achDetailCts?.Cancel();
+            _achDetailCts?.Dispose();
+            _achDetailCts = new CancellationTokenSource();
+            var ct = _achDetailCts.Token;
+
+            _selectedDetailAchievement = item;
+
+            if (AchDetailIcon != null)
+                AchDetailIcon.Source = item.Icon;
+            if (AchDetailIconBorder != null)
+                AchDetailIconBorder.BorderBrush = item.RarityBorderBrush;
+
+            if (AchDetailTitle != null)
+                AchDetailTitle.Text = string.IsNullOrWhiteSpace(item.Name) ? item.Id : item.Name;
+
+            bool needsDescription = string.IsNullOrWhiteSpace(item.Description) ||
+                                    string.Equals(item.Name, item.Id, StringComparison.OrdinalIgnoreCase);
+
+            if (AchDetailDescription != null)
+            {
+                AchDetailDescription.Text = !string.IsNullOrWhiteSpace(item.Description)
+                    ? item.Description
+                    : "Ищу описание в Steam Community...";
+            }
+
+            if (AchDetailStatusText != null)
+                AchDetailStatusText.Text = item.IsUnlocked ? "Открыто" : "Закрыто";
+
+            if (AchDetailStatusBadge != null && AchDetailStatusText != null)
+            {
+                if (item.IsUnlocked)
+                {
+                    AchDetailStatusBadge.Background = new SolidColorBrush((System.Windows.Media.Color)ColorConverter.ConvertFromString("#16301E"));
+                    AchDetailStatusBadge.BorderBrush = new SolidColorBrush((System.Windows.Media.Color)ColorConverter.ConvertFromString("#2EA043"));
+                    AchDetailStatusText.Foreground = new SolidColorBrush((System.Windows.Media.Color)ColorConverter.ConvertFromString("#7EE787"));
+                }
+                else
+                {
+                    AchDetailStatusBadge.Background = (Brush)FindResource("BgElevated");
+                    AchDetailStatusBadge.BorderBrush = (Brush)FindResource("BorderSubtle");
+                    AchDetailStatusText.Foreground = (Brush)FindResource("TextSecondary");
+                }
+            }
+
+            if (AchDetailRarityText != null)
+                AchDetailRarityText.Text = item.RarityText;
+            if (AchDetailRarityBadge != null)
+            {
+                AchDetailRarityBadge.Background = item.RarityBgBrush;
+                AchDetailRarityBadge.BorderBrush = item.RarityBorderBrush;
+            }
+            if (AchDetailRarityText != null)
+                AchDetailRarityText.Foreground = item.RarityTextBrush;
+
+            if (AchDetailMeta != null)
+            {
+                var metaParts = new List<string>();
+                if (!string.IsNullOrWhiteSpace(item.Id)) metaParts.Add($"API: {item.Id}");
+                if (!string.IsNullOrWhiteSpace(item.UnlockTimeText)) metaParts.Add(item.UnlockTimeText);
+                AchDetailMeta.Text = string.Join("  •  ", metaParts);
+                AchDetailMeta.Visibility = metaParts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            string gameName = _currentGame?.Name ?? SelectedGameTitle?.Text ?? string.Empty;
+            string achName = string.IsNullOrWhiteSpace(item.Name) ? item.Id : item.Name;
+            string baseQuery = $"{gameName} {achName} achievement".Trim();
+
+            var videos = new List<AchievementVideoLink>
+            {
+                new AchievementVideoLink
+                {
+                    Title = "Гайд (YouTube)",
+                    Subtitle = "Поиск по видео",
+                    Url = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode(baseQuery + " guide")}"
+                },
+                new AchievementVideoLink
+                {
+                    Title = "На русском",
+                    Subtitle = "Как получить",
+                    Url = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode($"{gameName} {achName} достижение как получить")}"
+                },
+                new AchievementVideoLink
+                {
+                    Title = "Короткий разбор",
+                    Subtitle = "Walkthrough / Shorts",
+                    Url = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode(baseQuery + " walkthrough")}"
+                }
+            };
+
+            if (AchDetailVideosList != null)
+                AchDetailVideosList.ItemsSource = videos;
+
+            if (AchievementDetailOverlay != null)
+                AchievementDetailOverlay.Visibility = Visibility.Visible;
+
+            if (_currentGame != null)
+            {
+                uint appId = _currentGame.AppId;
+                _ = LoadAchievementMetaAndVideosAsync(appId, item, gameName, videos, needsDescription, ct);
+            }
+        }
+
+        private async Task LoadAchievementMetaAndVideosAsync(
+            uint appId,
+            AchievementItem item,
+            string gameName,
+            List<AchievementVideoLink> videoSlots,
+            bool needsDescription,
+            CancellationToken ct)
+        {
+            if (needsDescription)
+            {
+                var (foundName, foundDesc) = await FetchAchievementInfoFromSteamAsync(appId, item.Id, item.Name, ct);
+                if (!ct.IsCancellationRequested && _selectedDetailAchievement == item)
+                {
+                    if (!string.IsNullOrWhiteSpace(foundName) && string.Equals(item.Name, item.Id, StringComparison.OrdinalIgnoreCase))
+                    {
+                        item.Name = foundName;
+                        if (AchDetailTitle != null) AchDetailTitle.Text = foundName;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(foundDesc))
+                    {
+                        item.Description = foundDesc;
+                        if (AchDetailDescription != null) AchDetailDescription.Text = foundDesc;
+                    }
+                    else if (AchDetailDescription != null && string.IsNullOrWhiteSpace(item.Description))
+                    {
+                        AchDetailDescription.Text = "Описание в Steam Community не найдено (возможно, достижение скрытое). Посмотрите гайд или видео ниже.";
+                    }
+                }
+            }
+
+            string searchName = !string.IsNullOrWhiteSpace(item.Name) ? item.Name : item.Id;
+            string ytQuery = $"{gameName} {searchName} achievement guide".Trim();
+            await PopulateYouTubeVideosAsync(ytQuery, videoSlots, ct);
+        }
+
+        private static async Task<(string? Name, string? Description)> FetchAchievementInfoFromSteamAsync(
+            uint appId,
+            string achId,
+            string currentName,
+            CancellationToken ct)
+        {
+            string? bestName = null;
+            string? bestDesc = null;
+
+            try
+            {
+                string xml = await _iconHttpClient.GetStringAsync(
+                    $"https://steamcommunity.com/stats/{appId}/achievements/?xml=1", ct);
+                var doc = XDocument.Parse(xml);
+                foreach (var node in doc.Descendants().Where(x =>
+                             string.Equals(x.Name.LocalName, "achievement", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string? apiName = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "apiname", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+                    if (!string.Equals(apiName, achId, StringComparison.OrdinalIgnoreCase)) continue;
+
+                    bestName = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "name", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+                    bestDesc = node.Elements().FirstOrDefault(x =>
+                        string.Equals(x.Name.LocalName, "description", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+                    break;
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrWhiteSpace(bestDesc) || string.IsNullOrWhiteSpace(bestName))
+            {
+                string targetTitle = !string.IsNullOrWhiteSpace(bestName) ? bestName : currentName;
+                string normTarget = AchievementRarityService.NormalizeTitle(targetTitle);
+
+                foreach (string lang in new[] { "russian", "english" })
+                {
+                    try
+                    {
+                        string html = await _iconHttpClient.GetStringAsync(
+                            $"https://steamcommunity.com/stats/{appId}/achievements/?l={lang}", ct);
+                        var rows = Regex.Matches(
+                            html,
+                            @"<div\s+class=""achieveTxt""[^>]*>(.*?)</div>",
+                            RegexOptions.Singleline | RegexOptions.IgnoreCase);
+
+                        foreach (Match row in rows)
+                        {
+                            string block = row.Groups[1].Value;
+                            var h3 = Regex.Match(block, @"<h3[^>]*>(.*?)</h3>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                            var h5 = Regex.Match(block, @"<h5[^>]*>(.*?)</h5>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
+                            if (!h3.Success) continue;
+
+                            string name = NormalizeHtmlText(h3.Groups[1].Value);
+                            string desc = h5.Success ? NormalizeHtmlText(h5.Groups[1].Value) : string.Empty;
+
+                            string normName = AchievementRarityService.NormalizeTitle(name);
+                            if ((!string.IsNullOrWhiteSpace(normTarget) && normName == normTarget) ||
+                                name.Equals(achId, StringComparison.OrdinalIgnoreCase))
+                            {
+                                bestName ??= name;
+                                if (!string.IsNullOrWhiteSpace(desc)) bestDesc = desc;
+                                return (bestName, bestDesc);
+                            }
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            return (bestName, bestDesc);
+        }
+
+        private async Task PopulateYouTubeVideosAsync(string query, List<AchievementVideoLink> slots, CancellationToken ct)
+        {
+            try
+            {
+                string searchUrl = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode(query)}";
+                string html = await _iconHttpClient.GetStringAsync(searchUrl, ct);
+
+                var found = new List<(string VideoId, string Title, string Channel)>();
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+
+                var blocks = html.Split("\"videoRenderer\":{", StringSplitOptions.RemoveEmptyEntries);
+                for (int b = 1; b < blocks.Length && found.Count < slots.Count; b++)
+                {
+                    string chunk = blocks[b];
+                    if (chunk.Length > 4000) chunk = chunk.Substring(0, 4000);
+
+                    var vidMatch = Regex.Match(chunk, @"""videoId"":""([a-zA-Z0-9_-]{11})""");
+                    if (!vidMatch.Success) continue;
+
+                    string vid = vidMatch.Groups[1].Value;
+                    if (!seen.Add(vid)) continue;
+
+                    string title = "Видео-гайд на YouTube";
+                    var titleMatch = Regex.Match(chunk, @"""title"":\{""runs"":\[\{""text"":""((?:\\.|[^""])+)""");
+                    if (titleMatch.Success)
+                        title = WebUtility.HtmlDecode(Regex.Unescape(titleMatch.Groups[1].Value));
+
+                    string channel = "YouTube";
+                    var chMatch = Regex.Match(chunk, @"""ownerText"":\{""runs"":\[\{""text"":""((?:\\.|[^""])+)""");
+                    if (chMatch.Success)
+                        channel = WebUtility.HtmlDecode(Regex.Unescape(chMatch.Groups[1].Value));
+
+                    found.Add((vid, title, channel));
+                }
+
+                for (int i = 0; i < Math.Min(found.Count, slots.Count); i++)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    var (vid, title, channel) = found[i];
+                    var slot = slots[i];
+
+                    slot.Title = title;
+                    slot.Subtitle = channel;
+                    slot.Url = $"https://www.youtube.com/watch?v={vid}";
+
+                    try
+                    {
+                        byte[] thumbBytes = await _iconHttpClient.GetByteArrayAsync(
+                            $"https://i.ytimg.com/vi/{vid}/mqdefault.jpg", ct);
+                        var bmp = DecodeBitmap(thumbBytes);
+                        if (bmp != null && !ct.IsCancellationRequested)
+                            await Dispatcher.InvokeAsync(() => slot.Thumbnail = bmp);
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+        }
+
+        private void BtnCloseAchDetail_Click(object sender, RoutedEventArgs e)
+        {
+            _achDetailCts?.Cancel();
+            if (AchievementDetailOverlay != null)
+                AchievementDetailOverlay.Visibility = Visibility.Collapsed;
+            _selectedDetailAchievement = null;
+        }
+
+        private void AchievementDetailOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            _achDetailCts?.Cancel();
+            if (AchievementDetailOverlay != null)
+                AchievementDetailOverlay.Visibility = Visibility.Collapsed;
+            _selectedDetailAchievement = null;
+        }
+
+        private void AchievementDetailCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) =>
+            e.Handled = true;
+
+        private void BtnAchGuideSteam_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedDetailAchievement == null) return;
+            string achName = _selectedDetailAchievement.Name ?? string.Empty;
+            string encodedName = WebUtility.UrlEncode(achName);
+
+            string webUrl = _currentGame != null
+                ? $"https://steamcommunity.com/app/{_currentGame.AppId}/guides/?searchText={encodedName}"
+                : $"https://steamcommunity.com/search/guides/?text={WebUtility.UrlEncode($"{SelectedGameTitle?.Text} {achName}")}";
+
+            OpenSteamOrWebUrl(_settings.OpenLinksInSteam ? $"steam://openurl/{webUrl}" : webUrl);
+        }
+
+        private void BtnAchGuideGoogle_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedDetailAchievement == null) return;
+            string gameName = _currentGame?.Name ?? SelectedGameTitle?.Text ?? string.Empty;
+            string query = $"{gameName} {_selectedDetailAchievement.Name} achievement guide".Trim();
+            OpenSteamOrWebUrl($"https://www.google.com/search?q={WebUtility.UrlEncode(query)}");
+        }
+
+        private void BtnOpenAchVideo_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string url && !string.IsNullOrWhiteSpace(url))
+                OpenSteamOrWebUrl(url);
+        }
+
         protected override void OnClosed(EventArgs e)
         {
             SaveSettings();
             StopSteamCallbackPump();
             _autoSaveTimer?.Stop(); _sidebarTimer?.Stop(); _toastTimer?.Stop(); _placeholderTimer?.Stop(); _seasonTimer?.Stop(); _seasonStopwatch.Stop();
             _connectCts?.Cancel(); _connectCts?.Dispose();
+            _achDetailCts?.Cancel(); _achDetailCts?.Dispose();
             _licenseScanCts?.Cancel(); _licenseScanCts?.Dispose();
             _gameTypeScanCts?.Cancel(); _gameTypeScanCts?.Dispose();
             _iconCts?.Cancel(); _iconCts?.Dispose();
@@ -3097,8 +4017,6 @@ namespace AchievementLauncher
             _updateCts?.Cancel(); _updateCts?.Dispose();
             _preloader.Stop();
 
-            // Не вызываем Shutdown поверх выполняющегося Init/Shutdown/StoreStats.
-            // Если блокировка занята, завершаем очистку после текущей операции.
             if (_steamLock.Wait(0))
             {
                 try

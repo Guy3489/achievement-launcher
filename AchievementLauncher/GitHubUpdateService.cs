@@ -37,7 +37,11 @@ public sealed class GitHubUpdateService
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
         return ver is null ? "1.0.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
     }
-
+    <PropertyGroup>
+  <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  <SelfContained>true</SelfContained>
+  <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+</PropertyGroup>
     public async Task<UpdateCheckResult> CheckForUpdateAsync(CancellationToken ct = default)
     {
         var current = GetCurrentVersion();

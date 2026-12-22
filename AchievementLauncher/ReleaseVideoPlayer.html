@@ -1,1 +1,1823 @@
-<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;background:#0f1115;color:#e6edf3;display:flex;align-items:center;justify-content:center;font:500 14px/1.4 "Segoe UI",sans-serif;overflow:hidden}video{width:100%;height:100%;background:#0f1115;object-fit:contain}.box{text-align:center;display:none;flex-direction:column;align-items:center;gap:12px}button{background:#e11d48;color:#fff;border:0;border-radius:7px;padding:9px 18px;font:600 13px/1 "Segoe UI",sans-serif;cursor:pointer}button:hover{background:#be123c}</style></head><body><video id="v" controls autoplay muted playsinline preload="auto"></video><div id="fb" class="box"><div>Трейлер недоступен</div><button type="button" onclick="window.chrome?.webview?.postMessage('open_external')">Открыть в браузере</button></div><script>const src=__VIDEO_URL_JSON__;const v=document.getElementById('v');const fb=document.getElementById('fb');function showFb(){v.style.display='none';fb.style.display='flex';}if(!src){showFb();}else{const t=setTimeout(showFb,6000);v.addEventListener('canplay',()=>clearTimeout(t),{once:true});v.addEventListener('error',()=>{clearTimeout(t);showFb();},{once:true});v.src=src;v.load();}</script></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{
+  margin:0;width:100%;height:100%;
+  background:#000;color:#fff;
+  overflow:hidden;user-select:none;
+  font:400 13px/1.3 "Roboto","Segoe UI",Arial,sans-serif;
+}
+#ytPlayer{
+  position:relative;width:100%;height:100%;
+  background:#000;overflow:hidden;outline:none;
+}
+#ytPlayer.hide-cursor{cursor:none}
+#videoLayer{
+  position:absolute;inset:0;width:100%;height:100%;
+  background:#000;overflow:hidden;
+}
+#posterImg{
+  position:absolute;inset:0;width:100%;height:100%;
+  object-fit:cover;opacity:0;transition:opacity .25s ease;
+  pointer-events:none;z-index:1;filter:brightness(.72);
+}
+#posterImg.visible{opacity:1}
+.yt-video{
+  position:absolute;inset:0;width:100%;height:100%;
+  background:#000;object-fit:contain;
+  opacity:0;pointer-events:none;z-index:0;
+}
+#ytPlayer.fill-mode .yt-video{object-fit:cover}
+.yt-video.active{opacity:1;z-index:2;pointer-events:auto}
+
+/* Gradients */
+.yt-grad-top{
+  position:absolute;top:0;left:0;right:0;height:98px;
+  background:linear-gradient(to bottom,rgba(0,0,0,.78) 0%,rgba(0,0,0,.32) 55%,transparent 100%);
+  pointer-events:none;z-index:10;
+  opacity:0;transition:opacity .2s cubic-bezier(.4,0,.2,1);
+}
+.yt-grad-bot{
+  position:absolute;bottom:0;left:0;right:0;height:140px;
+  background:linear-gradient(to top,rgba(0,0,0,.85) 0%,rgba(0,0,0,.42) 52%,transparent 100%);
+  pointer-events:none;z-index:10;
+  opacity:0;transition:opacity .2s cubic-bezier(.4,0,.2,1);
+}
+#ytPlayer.controls-visible .yt-grad-top,
+#ytPlayer.controls-visible .yt-grad-bot,
+#ytPlayer.controls-visible .yt-top-bar,
+#ytPlayer.controls-visible .yt-bottom{
+  opacity:1;pointer-events:auto;
+}
+#ytPlayer.controls-visible .yt-grad-top,
+#ytPlayer.controls-visible .yt-grad-bot{pointer-events:none}
+
+/* Top bar */
+.yt-top-bar{
+  position:absolute;top:0;left:0;right:0;height:52px;
+  padding:8px 14px 0 18px;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  z-index:20;opacity:0;pointer-events:none;
+  transition:opacity .2s cubic-bezier(.4,0,.2,1);
+}
+.yt-title{
+  font:400 17px/1.25 "Roboto","Segoe UI",Arial,sans-serif;
+  color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.6);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  max-width:calc(100% - 60px);
+}
+.yt-top-actions{display:flex;align-items:center;gap:4px;flex-shrink:0}
+
+/* Unmute pill */
+#unmutePill{
+  position:absolute;top:56px;left:16px;z-index:25;
+  display:none;align-items:center;gap:8px;
+  background:rgba(15,15,15,.82);backdrop-filter:blur(8px);
+  color:#fff;border:1px solid rgba(255,255,255,.16);
+  border-radius:18px;padding:7px 14px 7px 10px;
+  font:500 13px/1 "Roboto","Segoe UI",Arial,sans-serif;
+  cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.45);
+  transition:background .15s ease,transform .15s ease;
+}
+#unmutePill.visible{display:flex}
+#unmutePill:hover{background:rgba(32,32,32,.92)}
+#unmutePill svg{width:18px;height:18px;fill:#fff}
+
+/* Click/Gesture layer */
+#gestureLayer{
+  position:absolute;inset:0;z-index:12;
+  background:transparent;cursor:pointer;
+}
+#ytPlayer.hide-cursor #gestureLayer{cursor:none}
+
+/* Double-click seek feedback */
+.seek-ripple{
+  position:absolute;top:0;bottom:0;width:36%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  background:rgba(255,255,255,.14);color:#fff;
+  font:500 13px/1 "Roboto","Segoe UI",Arial,sans-serif;
+  pointer-events:none;z-index:15;opacity:0;
+  transition:opacity .25s ease;
+}
+.seek-ripple.left{left:0;border-radius:0 50% 50% 0}
+.seek-ripple.right{right:0;border-radius:50% 0 0 50%}
+.seek-ripple.show{opacity:1}
+.seek-arrows{display:flex;align-items:center;gap:1px}
+.seek-arrows svg{width:18px;height:18px;fill:#fff;opacity:.45;animation:ytSeekPulse .6s ease infinite}
+.seek-arrows svg:nth-child(2){animation-delay:.12s}
+.seek-arrows svg:nth-child(3){animation-delay:.24s}
+@keyframes ytSeekPulse{0%,100%{opacity:.35}50%{opacity:1}}
+
+/* Center Bezel animation */
+#bezel{
+  position:absolute;left:50%;top:50%;
+  width:64px;height:64px;margin:-32px 0 0 -32px;
+  border-radius:50%;background:rgba(0,0,0,.58);
+  display:flex;align-items:center;justify-content:center;
+  pointer-events:none;z-index:22;opacity:0;
+}
+#bezel svg{width:34px;height:34px;fill:#fff}
+#bezel.anim{animation:ytBezel .52s cubic-bezier(.15,.85,.35,1) forwards}
+@keyframes ytBezel{
+  0%{opacity:0;transform:scale(.72)}
+  25%{opacity:1;transform:scale(1)}
+  100%{opacity:0;transform:scale(1.42)}
+}
+
+/* Center Big Play button (when ended or blocked) */
+#bigPlayBtn{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:68px;height:48px;border:0;border-radius:12px;
+  background:rgba(255,0,0,.92);color:#fff;
+  display:none;align-items:center;justify-content:center;
+  cursor:pointer;z-index:24;
+  box-shadow:0 4px 18px rgba(0,0,0,.45);
+  transition:background .15s ease,transform .15s ease;
+}
+#bigPlayBtn.visible{display:flex}
+#bigPlayBtn:hover{background:#ff0000;transform:translate(-50%,-50%) scale(1.06)}
+#bigPlayBtn svg{width:28px;height:28px;fill:#fff;margin-left:2px}
+
+/* YouTube circular spinner */
+#spinner{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  display:none;flex-direction:column;align-items:center;gap:12px;
+  pointer-events:none;z-index:21;
+}
+#spinner.visible{display:flex}
+.yt-spin-ring{
+  width:48px;height:48px;
+  animation:ytRot 1.56s linear infinite;
+}
+.yt-spin-ring circle{
+  fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;
+  stroke-dasharray:100,140;stroke-dashoffset:0;
+  animation:ytDash 1.4s ease-in-out infinite;
+}
+@keyframes ytRot{100%{transform:rotate(360deg)}}
+@keyframes ytDash{
+  0%{stroke-dasharray:1,140;stroke-dashoffset:0}
+  50%{stroke-dasharray:88,140;stroke-dashoffset:-28}
+  100%{stroke-dasharray:88,140;stroke-dashoffset:-120}
+}
+#spinHint{
+  font:400 12px/1.3 "Roboto","Segoe UI",Arial,sans-serif;
+  color:rgba(255,255,255,.78);text-shadow:0 1px 3px rgba(0,0,0,.85);
+  background:rgba(0,0,0,.48);padding:4px 10px;border-radius:12px;
+  display:none;white-space:nowrap;
+}
+#spinHint.visible{display:block}
+
+/* Bottom controls bar */
+.yt-bottom{
+  position:absolute;left:0;right:0;bottom:0;
+  padding:0 12px 2px;
+  z-index:20;opacity:0;pointer-events:none;
+  transition:opacity .2s cubic-bezier(.4,0,.2,1);
+}
+
+/* Progress bar */
+.yt-progress-wrap{
+  position:relative;height:16px;display:flex;align-items:flex-end;
+  padding-bottom:4px;cursor:pointer;touch-action:none;
+}
+.yt-progress-track{
+  position:relative;width:100%;height:3px;
+  background:rgba(255,255,255,.22);
+  transition:height .1s cubic-bezier(.4,0,1,1);
+}
+.yt-progress-wrap:hover .yt-progress-track,
+.yt-progress-wrap.dragging .yt-progress-track{height:5px}
+.yt-buf-bar,.yt-hover-bar,.yt-play-bar{
+  position:absolute;left:0;top:0;bottom:0;width:0;pointer-events:none;
+}
+.yt-buf-bar{background:rgba(255,255,255,.42)}
+.yt-hover-bar{background:rgba(255,255,255,.52)}
+.yt-play-bar{background:linear-gradient(90deg,#ff0000 0%,#ff0033 100%)}
+.yt-scrubber{
+  position:absolute;top:50%;left:0;
+  width:13px;height:13px;margin:-6.5px 0 0 -6.5px;
+  border-radius:50%;background:#ff0000;
+  transform:scale(0);
+  transition:transform .1s cubic-bezier(.4,0,1,1);
+  pointer-events:none;
+}
+.yt-progress-wrap:hover .yt-scrubber,
+.yt-progress-wrap.dragging .yt-scrubber{transform:scale(1)}
+#seekTooltip{
+  position:absolute;bottom:22px;left:0;transform:translateX(-50%);
+  background:rgba(18,18,18,.92);color:#fff;
+  font:500 12px/1 "Roboto","Segoe UI",Arial,sans-serif;
+  padding:4px 7px;border-radius:4px;
+  white-space:nowrap;pointer-events:none;
+  display:none;box-shadow:0 1px 6px rgba(0,0,0,.5);
+  font-variant-numeric:tabular-nums;
+}
+.yt-progress-wrap:hover #seekTooltip,
+.yt-progress-wrap.dragging #seekTooltip{display:block}
+
+/* Button row */
+.yt-row{
+  height:44px;display:flex;align-items:center;justify-content:space-between;
+}
+.yt-left,.yt-right{display:flex;align-items:center;height:100%}
+.yt-btn{
+  position:relative;width:40px;height:40px;
+  border:0;background:transparent;color:#fff;
+  display:inline-flex;align-items:center;justify-content:center;
+  cursor:pointer;padding:0;border-radius:50%;
+  opacity:.92;transition:opacity .12s ease;
+}
+.yt-btn:hover{opacity:1}
+.yt-btn svg{width:24px;height:24px;fill:currentColor;pointer-events:none}
+.yt-btn.spin-gear svg{transition:transform .2s cubic-bezier(.4,0,.2,1)}
+.yt-btn.spin-gear.open svg{transform:rotate(32deg)}
+.yt-btn.hidden{display:none}
+.yt-badge{
+  position:absolute;top:7px;right:4px;
+  background:#ff0000;color:#fff;
+  font:700 8px/1 "Roboto","Segoe UI",Arial,sans-serif;
+  padding:2px 3px;border-radius:2px;letter-spacing:.02em;
+  pointer-events:none;display:none;
+}
+.yt-badge.visible{display:block}
+
+/* Tooltips */
+.yt-btn[data-tip]::after{
+  content:attr(data-tip);
+  position:absolute;bottom:calc(100% + 10px);left:50%;
+  transform:translateX(-50%);
+  background:rgba(18,18,18,.9);color:#fff;
+  font:500 12px/1.2 "Roboto","Segoe UI",Arial,sans-serif;
+  padding:5px 8px;border-radius:4px;white-space:nowrap;
+  pointer-events:none;opacity:0;transition:opacity .12s ease;
+  z-index:30;
+}
+.yt-top-bar .yt-btn[data-tip]::after{bottom:auto;top:calc(100% + 6px);left:auto;right:0;transform:none}
+.yt-right .yt-btn:last-child[data-tip]::after{left:auto;right:0;transform:none}
+.yt-left .yt-btn:first-child[data-tip]::after{left:0;transform:none}
+.yt-btn[data-tip]:hover::after{opacity:1}
+.yt-btn.open[data-tip]::after{opacity:0 !important}
+
+/* Volume expanding slider */
+.yt-vol-area{display:flex;align-items:center;height:40px}
+.yt-vol-panel{
+  width:0;overflow:hidden;
+  display:flex;align-items:center;
+  transition:width .2s cubic-bezier(.4,0,.2,1);
+}
+.yt-vol-area:hover .yt-vol-panel,
+.yt-vol-area.active .yt-vol-panel,
+.yt-vol-area:focus-within .yt-vol-panel{width:62px;margin-right:8px}
+.yt-vol-slider{
+  position:relative;width:54px;height:20px;margin-left:2px;
+  display:flex;align-items:center;cursor:pointer;touch-action:none;
+}
+.yt-vol-track{
+  position:relative;width:100%;height:3px;
+  background:rgba(255,255,255,.28);border-radius:1px;
+}
+.yt-vol-fill{
+  position:absolute;left:0;top:0;bottom:0;width:100%;
+  background:#fff;border-radius:1px;pointer-events:none;
+}
+.yt-vol-thumb{
+  position:absolute;top:50%;left:100%;
+  width:12px;height:12px;margin:-6px 0 0 -6px;
+  border-radius:50%;background:#fff;pointer-events:none;
+}
+
+/* Time display */
+.yt-time{
+  margin-left:6px;padding:0 6px;
+  font:400 12.5px/1 "Roboto","Segoe UI",Arial,sans-serif;
+  color:#eee;white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.yt-time .sep,.yt-time .dur{color:rgba(255,255,255,.72)}
+
+/* Settings Popup (YouTube frosted dark menu) */
+#settingsMenu{
+  position:absolute;right:12px;bottom:56px;
+  min-width:252px;max-width:min(320px,calc(100% - 24px));
+  max-height:calc(100% - 76px);overflow-y:auto;
+  background:rgba(22,22,22,.94);backdrop-filter:blur(14px);
+  border-radius:12px;padding:8px 0;
+  box-shadow:0 8px 28px rgba(0,0,0,.62);
+  border:1px solid rgba(255,255,255,.08);
+  z-index:40;display:none;color:#fff;
+}
+#settingsMenu.open{display:block;animation:ytMenuIn .12s cubic-bezier(.2,0,0,1)}
+@keyframes ytMenuIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+#settingsMenu::-webkit-scrollbar{width:6px}
+#settingsMenu::-webkit-scrollbar-thumb{background:rgba(255,255,255,.22);border-radius:3px}
+.yt-menu-head{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 14px 10px;
+  border-bottom:1px solid rgba(255,255,255,.12);
+  margin-bottom:4px;cursor:pointer;font-weight:500;font-size:13px;
+}
+.yt-menu-head:hover{background:rgba(255,255,255,.08)}
+.yt-menu-head svg{width:18px;height:18px;fill:#fff}
+.yt-menu-item{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 14px;cursor:pointer;font-size:13px;
+  transition:background .1s ease;
+}
+.yt-menu-item:hover{background:rgba(255,255,255,.1)}
+.yt-menu-left{display:flex;align-items:center;gap:12px;min-width:0}
+.yt-menu-left svg{width:20px;height:20px;fill:#fff;flex-shrink:0}
+.yt-menu-val{
+  display:flex;align-items:center;gap:4px;
+  color:rgba(255,255,255,.78);font-size:12.5px;white-space:nowrap;
+}
+.yt-menu-val svg{width:18px;height:18px;fill:rgba(255,255,255,.72)}
+.yt-check{width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.yt-check svg{width:16px;height:16px;fill:#fff}
+.yt-hd-tag{
+  font:700 9px/1 "Roboto","Segoe UI",Arial,sans-serif;
+  color:#ff4e45;border:1px solid rgba(255,78,69,.65);
+  border-radius:3px;padding:1px 3px;margin-left:4px;vertical-align:middle;
+}
+.yt-switch{
+  width:34px;height:18px;border-radius:9px;
+  background:rgba(255,255,255,.26);position:relative;
+  transition:background .15s ease;flex-shrink:0;
+}
+.yt-switch::after{
+  content:"";position:absolute;top:2px;left:2px;
+  width:14px;height:14px;border-radius:50%;background:#fff;
+  transition:transform .15s ease;
+}
+.yt-switch.on{background:#ff0000}
+.yt-switch.on::after{transform:translateX(16px)}
+
+/* Stats for nerds overlay */
+#statsPanel{
+  position:absolute;top:52px;left:14px;z-index:35;
+  background:rgba(15,15,15,.82);backdrop-filter:blur(8px);
+  border:1px solid rgba(255,255,255,.12);border-radius:6px;
+  padding:10px 12px;min-width:260px;max-width:min(420px,calc(100% - 28px));
+  font:11px/1.45 Consolas,"Courier New",monospace;color:#e5e5e5;
+  display:none;user-select:text;
+}
+#statsPanel.visible{display:block}
+#statsPanel .st-head{
+  display:flex;justify-content:space-between;align-items:center;
+  margin-bottom:5px;color:#fff;font-weight:700;font-family:"Roboto","Segoe UI",sans-serif;font-size:12px;
+}
+#statsPanel .st-close{
+  border:0;background:transparent;color:#bbb;font-size:16px;line-height:1;
+  cursor:pointer;padding:0 2px;
+}
+#statsPanel .st-close:hover{color:#fff}
+#statsBody{white-space:pre-wrap;word-break:break-all}
+
+/* Context menu */
+#ctxMenu{
+  position:fixed;z-index:60;min-width:224px;
+  background:rgba(28,28,28,.95);backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.1);border-radius:8px;
+  padding:6px 0;box-shadow:0 6px 22px rgba(0,0,0,.6);
+  display:none;
+}
+#ctxMenu.open{display:block}
+.yt-ctx-item{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:8px 14px;font-size:12.5px;color:#fff;cursor:pointer;
+}
+.yt-ctx-item:hover{background:rgba(255,255,255,.1)}
+.yt-ctx-sep{height:1px;background:rgba(255,255,255,.1);margin:4px 0}
+
+/* Toast notification */
+#toast{
+  position:absolute;bottom:68px;left:50%;transform:translateX(-50%);
+  background:rgba(22,22,22,.92);color:#fff;
+  padding:7px 14px;border-radius:18px;font-size:12.5px;
+  pointer-events:none;z-index:50;opacity:0;
+  transition:opacity .18s ease;white-space:nowrap;
+  border:1px solid rgba(255,255,255,.12);
+}
+#toast.show{opacity:1}
+
+/* Error Fallback Overlay */
+#fallbackBox{
+  position:absolute;inset:0;z-index:45;
+  background:#0f0f0f;display:none;
+  flex-direction:column;align-items:center;justify-content:center;
+  gap:12px;padding:20px;text-align:center;
+}
+#fallbackBox.visible{display:flex}
+#fallbackBox .err-icon{width:44px;height:44px;fill:rgba(255,255,255,.78)}
+#fallbackBox .err-title{font:500 16px/1.3 "Roboto","Segoe UI",Arial,sans-serif;color:#fff}
+#fallbackBox .err-sub{font:400 13px/1.35 "Roboto","Segoe UI",Arial,sans-serif;color:#aaa;max-width:440px}
+.err-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px}
+.yt-pill-btn{
+  border:0;border-radius:18px;padding:9px 18px;
+  font:500 13px/1 "Roboto","Segoe UI",Arial,sans-serif;
+  cursor:pointer;transition:background .15s ease;
+}
+.yt-pill-btn.primary{background:#fff;color:#0f0f0f}
+.yt-pill-btn.primary:hover{background:#d9d9d9}
+.yt-pill-btn.secondary{background:rgba(255,255,255,.12);color:#fff}
+.yt-pill-btn.secondary:hover{background:rgba(255,255,255,.22)}
+#errLog{
+  display:none;margin-top:6px;
+  font:11px/1.38 Consolas,monospace;color:#9aa4b2;
+  background:#181818;border:1px solid rgba(255,255,255,.1);
+  border-radius:8px;padding:10px 12px;
+  max-width:min(680px,92vw);max-height:130px;overflow:auto;
+  text-align:left;white-space:pre-wrap;word-break:break-all;user-select:text;
+}
+#errLog.visible{display:block}
+</style>
+</head>
+<body>
+<div id="ytPlayer" class="controls-visible" tabindex="0">
+  <div id="videoLayer">
+    <img id="posterImg" alt="">
+  </div>
+
+  <div id="gestureLayer"></div>
+
+  <div class="seek-ripple left" id="rippleLeft">
+    <div class="seek-arrows">
+      <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+    </div>
+    <span id="rippleLeftTxt">10 секунд</span>
+  </div>
+  <div class="seek-ripple right" id="rippleRight">
+    <div class="seek-arrows">
+      <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+    </div>
+    <span id="rippleRightTxt">10 секунд</span>
+  </div>
+
+  <div class="yt-grad-top"></div>
+  <div class="yt-grad-bot"></div>
+
+  <div class="yt-top-bar">
+    <div class="yt-title" id="videoTitle">Официальный трейлер</div>
+    <div class="yt-top-actions">
+      <button type="button" class="yt-btn" id="openExtTopBtn" data-tip="Открыть в Steam / браузере">
+        <svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
+      </button>
+    </div>
+  </div>
+
+  <button type="button" id="unmutePill">
+    <svg viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>
+    <span>Включить звук</span>
+  </button>
+
+  <div id="spinner">
+    <svg class="yt-spin-ring" viewBox="0 0 50 50"><circle cx="25" cy="25" r="20"/></svg>
+    <div id="spinHint"></div>
+  </div>
+
+  <div id="bezel"></div>
+
+  <button type="button" id="bigPlayBtn" aria-label="Воспроизвести">
+    <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+  </button>
+
+  <div id="statsPanel">
+    <div class="st-head">
+      <span>Статистика для сисадминов</span>
+      <button type="button" class="st-close" id="statsClose">×</button>
+    </div>
+    <div id="statsBody"></div>
+  </div>
+
+  <div class="yt-bottom" id="bottomBar">
+    <div class="yt-progress-wrap" id="progressWrap">
+      <div id="seekTooltip">0:00</div>
+      <div class="yt-progress-track">
+        <div class="yt-buf-bar" id="bufBar"></div>
+        <div class="yt-hover-bar" id="hoverBar"></div>
+        <div class="yt-play-bar" id="playBar"></div>
+        <div class="yt-scrubber" id="scrubber"></div>
+      </div>
+    </div>
+
+    <div class="yt-row">
+      <div class="yt-left">
+        <button type="button" class="yt-btn" id="playBtn" data-tip="Смотреть (k)"></button>
+
+        <div class="yt-vol-area" id="volArea">
+          <button type="button" class="yt-btn" id="muteBtn" data-tip="Отключение звука (m)"></button>
+          <div class="yt-vol-panel">
+            <div class="yt-vol-slider" id="volSlider">
+              <div class="yt-vol-track">
+                <div class="yt-vol-fill" id="volFill"></div>
+                <div class="yt-vol-thumb" id="volThumb"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="yt-time">
+          <span id="curTime">0:00</span><span class="sep"> / </span><span class="dur" id="durTime">0:00</span>
+        </div>
+      </div>
+
+      <div class="yt-right">
+        <button type="button" class="yt-btn spin-gear" id="settingsBtn" data-tip="Настройки">
+          <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58c-.05.3-.07.62-.07.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.48-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+          <span class="yt-badge" id="hdBadge">HD</span>
+        </button>
+
+        <button type="button" class="yt-btn" id="pipBtn" data-tip="Картинка в картинке">
+          <svg viewBox="0 0 24 24"><path d="M19 11h-8v6h8v-6zm4 8V4.98C23 3.88 22.1 3 21 3H3c-1.1 0-2 .88-2 1.98V19c0 1.1.9 2 2 2h18c1.1 0 2-.9 2-2zm-2 .02H3V4.97h18v14.05z"/></svg>
+        </button>
+
+        <button type="button" class="yt-btn" id="fitBtn" data-tip="Заполнение кадра">
+          <svg viewBox="0 0 24 24"><path d="M19 6H5c-1.1 0-2 .9-2 2v8c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 10H5V8h14v8z"/></svg>
+        </button>
+
+        <button type="button" class="yt-btn" id="fsBtn" data-tip="Во весь экран (f)"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="settingsMenu"></div>
+  <div id="toast"></div>
+
+  <div id="ctxMenu"></div>
+
+  <div id="fallbackBox">
+    <svg class="err-icon" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+    <div class="err-title">Трейлер недоступен</div>
+    <div class="err-sub" id="errSub">Не удалось подключиться ни к одному видеопотоку.</div>
+    <div class="err-btns">
+      <button type="button" class="yt-pill-btn primary" id="retryBtn">Повторить</button>
+      <button type="button" class="yt-pill-btn secondary" id="openExtErrBtn">Открыть в браузере</button>
+      <button type="button" class="yt-pill-btn secondary" id="toggleLogBtn">Лог</button>
+    </div>
+    <div id="errLog"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const raw = __VIDEO_URL_JSON__;
+  const metaRaw = /*__VIDEO_META_JSON__*/null;
+  const meta = (metaRaw && typeof metaRaw === 'object') ? metaRaw : {};
+
+  const ICONS = {
+    play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>',
+    replay: '<svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></svg>',
+    volHigh: '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>',
+    volLow: '<svg viewBox="0 0 24 24"><path d="M7 9v6h4l5 5V4l-5 5H7zm11.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/></svg>',
+    volMute: '<svg viewBox="0 0 24 24"><path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>',
+    fsIn: '<svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>',
+    fsOut: '<svg viewBox="0 0 24 24"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg>',
+    speed: '<svg viewBox="0 0 24 24"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.27-10.44zm-9.79 6.84a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>',
+    quality: '<svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>',
+    loop: '<svg viewBox="0 0 24 24"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>',
+    info: '<svg viewBox="0 0 24 24"><path d="M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z"/></svg>',
+    chevR: '<svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>',
+    chevL: '<svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>',
+    ext: '<svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>'
+  };
+
+  const STORE_KEYS = {
+    winner: 'al_yt_winner_v1',
+    volume: 'al_yt_vol_v1',
+    muted: 'al_yt_muted_v1',
+    loop: 'al_yt_loop_v1',
+    fill: 'al_yt_fill_v1'
+  };
+
+  function lsGet(k, def) {
+    try {
+      const v = localStorage.getItem(k);
+      return v === null ? def : JSON.parse(v);
+    } catch { return def; }
+  }
+  function lsSet(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch {}
+  }
+  function escHtml(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  // DOM refs
+  const player = document.getElementById('ytPlayer');
+  const videoLayer = document.getElementById('videoLayer');
+  const posterImg = document.getElementById('posterImg');
+  const gestureLayer = document.getElementById('gestureLayer');
+  const videoTitle = document.getElementById('videoTitle');
+  const openExtTopBtn = document.getElementById('openExtTopBtn');
+  const unmutePill = document.getElementById('unmutePill');
+  const spinner = document.getElementById('spinner');
+  const spinHint = document.getElementById('spinHint');
+  const bezel = document.getElementById('bezel');
+  const bigPlayBtn = document.getElementById('bigPlayBtn');
+  const progressWrap = document.getElementById('progressWrap');
+  const bufBar = document.getElementById('bufBar');
+  const hoverBar = document.getElementById('hoverBar');
+  const playBar = document.getElementById('playBar');
+  const scrubber = document.getElementById('scrubber');
+  const seekTooltip = document.getElementById('seekTooltip');
+  const playBtn = document.getElementById('playBtn');
+  const muteBtn = document.getElementById('muteBtn');
+  const volArea = document.getElementById('volArea');
+  const volSlider = document.getElementById('volSlider');
+  const volFill = document.getElementById('volFill');
+  const volThumb = document.getElementById('volThumb');
+  const curTimeEl = document.getElementById('curTime');
+  const durTimeEl = document.getElementById('durTime');
+  const settingsBtn = document.getElementById('settingsBtn');
+  const hdBadge = document.getElementById('hdBadge');
+  const pipBtn = document.getElementById('pipBtn');
+  const fitBtn = document.getElementById('fitBtn');
+  const fsBtn = document.getElementById('fsBtn');
+  const settingsMenu = document.getElementById('settingsMenu');
+  const ctxMenu = document.getElementById('ctxMenu');
+  const toastEl = document.getElementById('toast');
+  const statsPanel = document.getElementById('statsPanel');
+  const statsBody = document.getElementById('statsBody');
+  const statsClose = document.getElementById('statsClose');
+  const fallbackBox = document.getElementById('fallbackBox');
+  const errSub = document.getElementById('errSub');
+  const errLog = document.getElementById('errLog');
+  const retryBtn = document.getElementById('retryBtn');
+  const openExtErrBtn = document.getElementById('openExtErrBtn');
+  const toggleLogBtn = document.getElementById('toggleLogBtn');
+  const rippleLeft = document.getElementById('rippleLeft');
+  const rippleRight = document.getElementById('rippleRight');
+
+  // Apply metadata
+  if (meta.title && typeof meta.title === 'string' && meta.title.trim()) {
+    videoTitle.textContent = meta.title.trim();
+  }
+  if (meta.poster && typeof meta.poster === 'string') {
+    const pUrl = meta.poster.trim().replace(/^http:\/\//i, 'https://');
+    posterImg.onload = () => { if (!hasFirstFrame) posterImg.classList.add('visible'); };
+    posterImg.onerror = () => { posterImg.classList.remove('visible'); };
+    posterImg.src = pUrl;
+  }
+  if (!document.pictureInPictureEnabled) {
+    pipBtn.classList.add('hidden');
+  }
+
+  // Player state
+  const state = {
+    volume: (() => {
+      const v = Number(lsGet(STORE_KEYS.volume, 0.75));
+      return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.75;
+    })(),
+    muted: Boolean(lsGet(STORE_KEYS.muted, false)),
+    loop: Boolean(lsGet(STORE_KEYS.loop, false)),
+    fill: Boolean(lsGet(STORE_KEYS.fill, false)),
+    rate: 1,
+    qualityMode: 'auto', // 'auto' | 'hls:<idx>' | 'cand:<url>'
+    menuOpen: false,
+    menuPage: 'main', // 'main' | 'speed' | 'quality'
+    statsOpen: false,
+    scrubbing: false,
+    volDragging: false,
+    autoplayMutedFallback: false
+  };
+  if (state.fill) player.classList.add('fill-mode');
+
+  // Candidate parsing & adaptive ranking
+  function detectKind(u) {
+    if (/\.m3u8(\?|$)/i.test(u)) return 'HLS';
+    if (/\.webm(\?|$)/i.test(u)) return 'WebM';
+    if (/\.mp4(\?|$)/i.test(u)) return 'MP4';
+    return 'video';
+  }
+  function detectQuality(u, kind) {
+    if (kind === 'HLS') return 'hls';
+    if (/(_max|\bmax\b|1080|720)/i.test(u)) return 'max';
+    if (/(480|_480)/i.test(u)) return '480';
+    return 'std';
+  }
+  function makeLabel(c) {
+    if (c.kind === 'HLS') return 'HLS (адаптивно)';
+    const q = c.quality === 'max' ? 'Макс' : (c.quality === '480' ? '480p' : 'Стандарт');
+    return `${q} · ${c.kind}`;
+  }
+  function parseCandidate(url) {
+    let host = '', scheme = '';
+    try { const parsed = new URL(url); host = parsed.host; scheme = parsed.protocol; } catch {}
+    const kind = detectKind(url);
+    const quality = detectQuality(url, kind);
+    const sig = `${scheme}|${kind}|${quality}`;
+    return {
+      url, kind, quality, host, scheme, sig,
+      isHd: quality === 'max' || kind === 'HLS',
+      label: ''
+    };
+  }
+  function buildCandidates(input) {
+    const rawList = (Array.isArray(input) ? input : (input ? [input] : []))
+      .map(x => String(x || '').trim()).filter(Boolean);
+
+    const httpsList = [];
+    const httpFallbacks = [];
+    const seen = new Set();
+
+    for (const s of rawList) {
+      if (/^http:\/\//i.test(s)) {
+        const hs = s.replace(/^http:\/\//i, 'https://');
+        if (!seen.has(hs)) { seen.add(hs); httpsList.push(hs); }
+        if (!seen.has(s)) { seen.add(s); httpFallbacks.push(s); }
+      } else if (!seen.has(s)) {
+        seen.add(s);
+        httpsList.push(s);
+      }
+    }
+
+    const winner = lsGet(STORE_KEYS.winner, null);
+    const all = httpsList.map(parseCandidate);
+    all.forEach(c => { c.label = makeLabel(c); });
+
+    // Base priority: diverse formats at the front so parallel race probes MP4 + WebM + HLS immediately
+    function baseScore(c) {
+      let sc = 0;
+      if (winner) {
+        if (c.scheme === winner.scheme && c.kind === winner.kind && c.quality === winner.quality) sc += 200;
+        else if (c.kind === winner.kind && c.quality === winner.quality) sc += 120;
+        else if (c.kind === winner.kind) sc += 60;
+        if (c.host && winner.host && c.host === winner.host) sc += 25;
+      }
+      if (c.kind === 'MP4' && c.quality === 'max') sc += 32;
+      else if (c.kind === 'WebM' && c.quality === 'max') sc += 30;
+      else if (c.kind === 'HLS') sc += 28;
+      else if (c.kind === 'MP4' && c.quality === '480') sc += 20;
+      else if (c.kind === 'WebM' && c.quality === '480') sc += 18;
+      else sc += 10;
+      return sc;
+    }
+
+    all.sort((a, b) => baseScore(b) - baseScore(a));
+
+    // Ensure format diversity among first 3 slots (unless a saved winner matched slot #1)
+    if (all.length > 2) {
+      const picked = [all[0]];
+      const rest = all.slice(1);
+      const usedKinds = new Set([all[0].kind]);
+      for (let i = 0; i < rest.length && picked.length < 3; ) {
+        if (!usedKinds.has(rest[i].kind)) {
+          usedKinds.add(rest[i].kind);
+          picked.push(rest.splice(i, 1)[0]);
+        } else {
+          i++;
+        }
+      }
+      all.splice(0, all.length, ...picked, ...rest);
+    }
+
+    const fbParsed = httpFallbacks.map(parseCandidate);
+    fbParsed.forEach(c => { c.label = `${makeLabel(c)} (HTTP)`; });
+    return [...all, ...fbParsed];
+  }
+
+  const candidates = buildCandidates(raw);
+
+  // Runtime state
+  let activeVideo = null;
+  let activeHls = null;
+  let activeCand = null;
+  let activeListeners = [];
+  let hasFirstFrame = false;
+  let raceGen = 0;
+  let activeProbes = [];
+  let staggerTimer = 0;
+  let hintTimer = 0;
+  let hideCtrlTimer = 0;
+  let toastTimer = 0;
+  let statsTimer = 0;
+  let hlsPromise = null;
+  let loadStartTs = 0;
+  let lastLoadMs = 0;
+  let winnerAttemptNo = 0;
+  let failedUrls = new Set();
+  const logs = [];
+
+  function addLog(m) {
+    const dt = loadStartTs ? `+${Math.round(performance.now() - loadStartTs)}ms` : '';
+    logs.push(`${dt ? `[${dt}] ` : ''}${m}`);
+    errLog.textContent = logs.slice(-14).join('\n');
+  }
+
+  function fmtTime(sec) {
+    if (!Number.isFinite(sec) || sec < 0) return '0:00';
+    sec = Math.floor(sec);
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+
+  function showToast(txt) {
+    toastEl.textContent = txt;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1900);
+  }
+
+  function triggerBezel(iconHtml) {
+    bezel.innerHTML = iconHtml;
+    bezel.classList.remove('anim');
+    void bezel.offsetWidth;
+    bezel.classList.add('anim');
+  }
+
+  function showSpinner(text) {
+    spinner.classList.add('visible');
+    if (text) {
+      spinHint.textContent = text;
+      spinHint.classList.add('visible');
+    } else {
+      spinHint.classList.remove('visible');
+    }
+  }
+  function hideSpinner() {
+    clearTimeout(hintTimer);
+    spinner.classList.remove('visible');
+    spinHint.classList.remove('visible');
+  }
+
+  function setControlsVisible(vis) {
+    if (vis) {
+      player.classList.add('controls-visible');
+      player.classList.remove('hide-cursor');
+    } else if (activeVideo && !activeVideo.paused && !activeVideo.ended && !state.menuOpen && !state.scrubbing && !state.volDragging) {
+      player.classList.remove('controls-visible');
+      player.classList.add('hide-cursor');
+    }
+  }
+
+  function pokeControls() {
+    setControlsVisible(true);
+    clearTimeout(hideCtrlTimer);
+    hideCtrlTimer = setTimeout(() => setControlsVisible(false), 2600);
+  }
+
+  function updatePlayIcon() {
+    if (!activeVideo) {
+      playBtn.innerHTML = ICONS.play;
+      playBtn.dataset.tip = 'Смотреть (k)';
+      return;
+    }
+    if (activeVideo.ended) {
+      playBtn.innerHTML = ICONS.replay;
+      playBtn.dataset.tip = 'Повторить';
+    } else if (activeVideo.paused) {
+      playBtn.innerHTML = ICONS.play;
+      playBtn.dataset.tip = 'Смотреть (k)';
+    } else {
+      playBtn.innerHTML = ICONS.pause;
+      playBtn.dataset.tip = 'Пауза (k)';
+    }
+  }
+
+  function updateVolumeUI() {
+    const v = activeVideo ? activeVideo.volume : state.volume;
+    const m = activeVideo ? activeVideo.muted : state.muted;
+    const eff = m ? 0 : v;
+    volFill.style.width = `${eff * 100}%`;
+    volThumb.style.left = `${eff * 100}%`;
+    if (m || v <= 0.001) {
+      muteBtn.innerHTML = ICONS.volMute;
+      muteBtn.dataset.tip = 'Включение звука (m)';
+    } else if (v < 0.5) {
+      muteBtn.innerHTML = ICONS.volLow;
+      muteBtn.dataset.tip = 'Отключение звука (m)';
+    } else {
+      muteBtn.innerHTML = ICONS.volHigh;
+      muteBtn.dataset.tip = 'Отключение звука (m)';
+    }
+    if (state.autoplayMutedFallback && m) {
+      unmutePill.classList.add('visible');
+    } else {
+      unmutePill.classList.remove('visible');
+    }
+  }
+
+  function updateFsIcon() {
+    const isFs = !!document.fullscreenElement;
+    fsBtn.innerHTML = isFs ? ICONS.fsOut : ICONS.fsIn;
+    fsBtn.dataset.tip = isFs ? 'Выйти из полноэкранного режима (f)' : 'Во весь экран (f)';
+  }
+
+  function updateHdBadge() {
+    let isHd = false;
+    if (activeHls && activeHls.levels && activeHls.levels.length > 0) {
+      const idx = activeHls.currentLevel >= 0 ? activeHls.currentLevel : activeHls.loadLevel;
+      const lvl = activeHls.levels[idx];
+      if (lvl && lvl.height >= 720) isHd = true;
+    } else if (activeVideo && activeVideo.videoHeight >= 720) {
+      isHd = true;
+    } else if (activeCand && activeCand.isHd && activeCand.kind !== 'HLS') {
+      isHd = true;
+    }
+    hdBadge.classList.toggle('visible', isHd);
+  }
+
+  function updateTimeline() {
+    if (!activeVideo) return;
+    const dur = activeVideo.duration;
+    const cur = activeVideo.currentTime;
+    if (Number.isFinite(dur) && dur > 0) {
+      const pct = Math.min(100, Math.max(0, (cur / dur) * 100));
+      playBar.style.width = `${pct}%`;
+      scrubber.style.left = `${pct}%`;
+      curTimeEl.textContent = fmtTime(cur);
+      durTimeEl.textContent = fmtTime(dur);
+      if (activeVideo.buffered && activeVideo.buffered.length > 0) {
+        let end = 0;
+        for (let i = 0; i < activeVideo.buffered.length; i++) {
+          if (activeVideo.buffered.start(i) <= cur + 0.5 && activeVideo.buffered.end(i) > end) {
+            end = activeVideo.buffered.end(i);
+          }
+        }
+        bufBar.style.width = `${Math.min(100, (end / dur) * 100)}%`;
+      }
+    }
+  }
+
+  function loadHlsScript() {
+    if (window.Hls) return Promise.resolve(true);
+    if (hlsPromise) return hlsPromise;
+    hlsPromise = new Promise(res => {
+      const s = document.createElement('script');
+      const st = setTimeout(() => { hlsPromise = null; res(false); }, 5500);
+      s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
+      s.onload = () => { clearTimeout(st); res(!!window.Hls); };
+      s.onerror = () => { clearTimeout(st); hlsPromise = null; res(false); };
+      document.head.appendChild(s);
+    });
+    return hlsPromise;
+  }
+
+  function destroyProbe(p) {
+    if (!p || p.dead) return;
+    p.dead = true;
+    clearTimeout(p.timer);
+    if (p.hls) { try { p.hls.destroy(); } catch {} p.hls = null; }
+    try { p.el.pause(); p.el.removeAttribute('src'); p.el.load(); } catch {}
+    try { p.el.remove(); } catch {}
+  }
+
+  function cancelAllProbes() {
+    clearTimeout(staggerTimer);
+    staggerTimer = 0;
+    for (const p of activeProbes) destroyProbe(p);
+    activeProbes = [];
+  }
+
+  function detachActiveVideo() {
+    if (activeVideo) {
+      for (const [ev, fn] of activeListeners) {
+        try { activeVideo.removeEventListener(ev, fn); } catch {}
+      }
+      activeListeners = [];
+      if (activeHls) { try { activeHls.destroy(); } catch {} activeHls = null; }
+      try { activeVideo.pause(); activeVideo.removeAttribute('src'); activeVideo.load(); } catch {}
+      try { activeVideo.remove(); } catch {}
+      activeVideo = null;
+    }
+    hasFirstFrame = false;
+  }
+
+  function showFallback(reason) {
+    cancelAllProbes();
+    detachActiveVideo();
+    hideSpinner();
+    posterImg.classList.remove('visible');
+    bigPlayBtn.classList.remove('visible');
+    errSub.textContent = reason || 'Не удалось подключиться ни к одному видеопотоку.';
+    fallbackBox.classList.add('visible');
+    setControlsVisible(false);
+  }
+
+  function attemptPlay(v) {
+    v.volume = state.volume;
+    v.muted = state.muted;
+    const p = v.play();
+    if (p && typeof p.catch === 'function') {
+      p.then(() => {
+        state.autoplayMutedFallback = false;
+        updateVolumeUI();
+        updatePlayIcon();
+        bigPlayBtn.classList.remove('visible');
+      }).catch(() => {
+        if (!v.muted) {
+          v.muted = true;
+          state.autoplayMutedFallback = true;
+          updateVolumeUI();
+          v.play().then(() => {
+            updatePlayIcon();
+            bigPlayBtn.classList.remove('visible');
+          }).catch(() => {
+            bigPlayBtn.classList.add('visible');
+            updatePlayIcon();
+            pokeControls();
+          });
+        } else {
+          bigPlayBtn.classList.add('visible');
+          updatePlayIcon();
+          pokeControls();
+        }
+      });
+    }
+  }
+
+  function bindActiveVideo(v, hlsObj, cand, seekTo, resumePlay) {
+    activeVideo = v;
+    activeHls = hlsObj;
+    activeCand = cand;
+    v.classList.add('active');
+    v.controls = false;
+    v.playsInline = true;
+    v.loop = state.loop;
+    v.playbackRate = state.rate;
+    v.preload = 'auto';
+
+    function on(ev, fn) { v.addEventListener(ev, fn); activeListeners.push([ev, fn]); }
+
+    on('loadedmetadata', () => {
+      updateTimeline();
+      updateHdBadge();
+    });
+    on('loadeddata', () => {
+      hasFirstFrame = true;
+      posterImg.classList.remove('visible');
+      hideSpinner();
+      updateHdBadge();
+    });
+    on('playing', () => {
+      hasFirstFrame = true;
+      posterImg.classList.remove('visible');
+      hideSpinner();
+      bigPlayBtn.classList.remove('visible');
+      updatePlayIcon();
+      updateHdBadge();
+      pokeControls();
+    });
+    on('waiting', () => {
+      if (!v.paused && !v.ended) showSpinner('');
+    });
+    on('canplay', () => {
+      hideSpinner();
+      updateTimeline();
+    });
+    on('timeupdate', updateTimeline);
+    on('progress', updateTimeline);
+    on('durationchange', updateTimeline);
+    on('volumechange', updateVolumeUI);
+    on('play', () => { updatePlayIcon(); bigPlayBtn.classList.remove('visible'); pokeControls(); });
+    on('pause', () => { updatePlayIcon(); setControlsVisible(true); clearTimeout(hideCtrlTimer); });
+    on('ended', () => { updatePlayIcon(); bigPlayBtn.classList.add('visible'); setControlsVisible(true); clearTimeout(hideCtrlTimer); });
+    on('error', () => {
+      if (activeVideo !== v) return;
+      const code = v.error ? v.error.code : '?';
+      addLog(`playback error code=${code} on ${cand.label}`);
+      failedUrls.add(cand.url);
+      const savedT = v.currentTime || 0;
+      const remaining = candidates.filter(c => !failedUrls.has(c.url));
+      if (remaining.length > 0) {
+        startRace(remaining, savedT, !v.paused);
+      } else {
+        showFallback(`Ошибка декодирования/сети (код ${code}).`);
+      }
+    });
+
+    if (hlsObj && window.Hls) {
+      hlsObj.on(window.Hls.Events.LEVEL_SWITCHED, () => updateHdBadge());
+      hlsObj.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        if (state.menuOpen && state.menuPage === 'quality') renderSettingsMenu();
+      });
+      hlsObj.on(window.Hls.Events.ERROR, (_, data) => {
+        if (activeHls !== hlsObj) return;
+        if (data && data.fatal) {
+          addLog(`HLS fatal: ${data.type}/${data.details}`);
+          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+            failedUrls.add(cand.url);
+            const savedT = v.currentTime || 0;
+            const remaining = candidates.filter(c => !failedUrls.has(c.url));
+            if (remaining.length > 0) startRace(remaining, savedT, !v.paused);
+            else showFallback(`Ошибка HLS: ${data.details}`);
+          } else {
+            try { hlsObj.recoverMediaError(); } catch {}
+          }
+        }
+      });
+    }
+
+    if (Number.isFinite(seekTo) && seekTo > 0.3) {
+      try { v.currentTime = seekTo; } catch {}
+    }
+
+    updateTimeline();
+    updateVolumeUI();
+    updateHdBadge();
+    if (resumePlay) {
+      attemptPlay(v);
+    } else {
+      updatePlayIcon();
+      bigPlayBtn.classList.remove('visible');
+      hideSpinner();
+    }
+  }
+
+  function startRace(list, seekTo = 0, autoPlay = true, saveWinner = true) {
+    const gen = ++raceGen;
+    cancelAllProbes();
+    detachActiveVideo();
+    fallbackBox.classList.remove('visible');
+    loadStartTs = performance.now();
+    winnerAttemptNo = 0;
+
+    if (!list || list.length === 0) {
+      showFallback('Steam не вернул доступных ссылок на трейлер.');
+      return;
+    }
+
+    showSpinner('');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      if (gen === raceGen && !activeVideo) {
+        showSpinner('Подключение к видеопотоку...');
+      }
+    }, 1100);
+
+    // Preload hls.js eagerly if any HLS candidate exists and native HLS is missing
+    const probeElTmp = document.createElement('video');
+    const nativeHls = !!probeElTmp.canPlayType('application/vnd.apple.mpegurl');
+    if (!nativeHls && list.some(c => c.kind === 'HLS')) {
+      loadHlsScript();
+    }
+
+    const MAX_CONCURRENT = 4;
+    const STAGGER_MS = 220;
+    let nextIdx = 0;
+    let settled = false;
+    let finishedCount = 0;
+
+    function finishRaceFail() {
+      if (gen !== raceGen || settled) return;
+      settled = true;
+      cancelAllProbes();
+      showFallback('Все видеопотоки недоступны или превысили таймаут.');
+    }
+
+    function onProbeWin(p, attemptNo) {
+      if (gen !== raceGen || settled) { destroyProbe(p); return; }
+      settled = true;
+      clearTimeout(staggerTimer);
+      clearTimeout(p.timer);
+      lastLoadMs = Math.round(performance.now() - loadStartTs);
+      winnerAttemptNo = attemptNo;
+
+      // Save winning signature so next video loads on attempt #1 immediately
+      if (saveWinner) lsSet(STORE_KEYS.winner, {
+        sig: p.cand.sig,
+        kind: p.cand.kind,
+        quality: p.cand.quality,
+        scheme: p.cand.scheme,
+        host: p.cand.host
+      });
+      addLog(`OK #${attemptNo} (${p.cand.label}, ${p.cand.host}) за ${lastLoadMs}мс`);
+
+      // Keep winner, destroy all other probes immediately
+      const winningEl = p.el;
+      const winningHls = p.hls;
+      const winningCand = p.cand;
+      activeProbes = activeProbes.filter(x => x !== p);
+      cancelAllProbes();
+
+      // Remove probe listeners before active binding
+      for (const [ev, fn] of p.evList) {
+        try { winningEl.removeEventListener(ev, fn); } catch {}
+      }
+      bindActiveVideo(winningEl, winningHls, winningCand, seekTo, autoPlay);
+      if (winningEl.readyState >= 2) {
+        hasFirstFrame = true;
+        posterImg.classList.remove('visible');
+        hideSpinner();
+      }
+      pokeControls();
+    }
+
+    function onProbeFail(p, reason) {
+      if (gen !== raceGen || settled || p.dead) return;
+      addLog(`fail #${p.attemptNo} (${p.cand.label}): ${reason}`);
+      destroyProbe(p);
+      activeProbes = activeProbes.filter(x => x !== p);
+      finishedCount++;
+      if (nextIdx < list.length) {
+        launchNext();
+      } else if (finishedCount >= list.length) {
+        finishRaceFail();
+      }
+    }
+
+    function launchNext() {
+      if (gen !== raceGen || settled) return;
+      if (nextIdx >= list.length) return;
+      if (activeProbes.length >= MAX_CONCURRENT) return;
+
+      const attemptNo = nextIdx + 1;
+      const cand = list[nextIdx++];
+      const el = document.createElement('video');
+      el.className = 'yt-video';
+      el.muted = true;
+      el.playsInline = true;
+      el.preload = 'metadata';
+      videoLayer.appendChild(el);
+
+      const p = { el, hls: null, cand, attemptNo, dead: false, timer: 0, evList: [] };
+      activeProbes.push(p);
+
+      function pOn(ev, fn) { el.addEventListener(ev, fn); p.evList.push([ev, fn]); }
+      pOn('loadedmetadata', () => onProbeWin(p, attemptNo));
+      pOn('canplay', () => onProbeWin(p, attemptNo));
+      pOn('error', () => {
+        const code = el.error ? el.error.code : '?';
+        onProbeFail(p, `media error=${code}`);
+      });
+
+      if (cand.kind === 'HLS' && !nativeHls) {
+        p.timer = setTimeout(() => onProbeFail(p, 'HLS timeout'), 6500);
+        loadHlsScript().then(ok => {
+          if (gen !== raceGen || settled || p.dead) return;
+          if (!ok || !window.Hls || !window.Hls.isSupported()) {
+            onProbeFail(p, 'hls.js недоступен');
+            return;
+          }
+          try {
+            const hls = new window.Hls({
+              enableWorker: false,
+              manifestLoadingTimeOut: 4500,
+              levelLoadingTimeOut: 4500,
+              fragLoadingTimeOut: 5500
+            });
+            p.hls = hls;
+            hls.on(window.Hls.Events.ERROR, (_, data) => {
+              if (data && data.fatal) onProbeFail(p, `HLS ${data.type}/${data.details}`);
+            });
+            hls.loadSource(cand.url);
+            hls.attachMedia(el);
+          } catch (e) {
+            onProbeFail(p, `HLS exc: ${e}`);
+          }
+        });
+      } else {
+        p.timer = setTimeout(() => onProbeFail(p, 'timeout'), 5000);
+        el.src = cand.url;
+        el.load();
+      }
+
+      // Stagger next concurrent probe if current hasn't won immediately
+      if (nextIdx < list.length && activeProbes.length < MAX_CONCURRENT) {
+        clearTimeout(staggerTimer);
+        staggerTimer = setTimeout(launchNext, STAGGER_MS);
+      }
+    }
+
+    launchNext();
+  }
+
+  // Controls interactions
+  function togglePlay() {
+    if (!activeVideo) return;
+    if (activeVideo.ended) {
+      activeVideo.currentTime = 0;
+      activeVideo.play().catch(() => {});
+      triggerBezel(ICONS.play);
+      return;
+    }
+    if (activeVideo.paused) {
+      activeVideo.play().catch(() => {});
+      triggerBezel(ICONS.play);
+    } else {
+      activeVideo.pause();
+      triggerBezel(ICONS.pause);
+    }
+    pokeControls();
+  }
+
+  function toggleMute() {
+    state.autoplayMutedFallback = false;
+    if (!activeVideo) {
+      state.muted = !state.muted;
+      lsSet(STORE_KEYS.muted, state.muted);
+      updateVolumeUI();
+      return;
+    }
+    if (activeVideo.muted || activeVideo.volume <= 0.001) {
+      if (activeVideo.volume <= 0.001) {
+        state.volume = 0.5;
+        activeVideo.volume = 0.5;
+        lsSet(STORE_KEYS.volume, 0.5);
+      }
+      state.muted = false;
+      activeVideo.muted = false;
+      triggerBezel(ICONS.volHigh);
+    } else {
+      state.muted = true;
+      activeVideo.muted = true;
+      triggerBezel(ICONS.volMute);
+    }
+    lsSet(STORE_KEYS.muted, state.muted);
+    updateVolumeUI();
+    pokeControls();
+  }
+
+  function setVolume(val) {
+    val = Math.min(1, Math.max(0, val));
+    state.volume = val;
+    state.muted = (val <= 0.001);
+    state.autoplayMutedFallback = false;
+    lsSet(STORE_KEYS.volume, val);
+    lsSet(STORE_KEYS.muted, state.muted);
+    if (activeVideo) {
+      activeVideo.volume = val;
+      activeVideo.muted = state.muted;
+    }
+    updateVolumeUI();
+  }
+
+  function seekBy(delta) {
+    if (!activeVideo || !Number.isFinite(activeVideo.duration)) return;
+    activeVideo.currentTime = Math.min(activeVideo.duration, Math.max(0, activeVideo.currentTime + delta));
+    updateTimeline();
+    const r = delta < 0 ? rippleLeft : rippleRight;
+    const t = delta < 0 ? document.getElementById('rippleLeftTxt') : document.getElementById('rippleRightTxt');
+    t.textContent = `${Math.abs(delta)} секунд`;
+    r.classList.add('show');
+    clearTimeout(r._tm);
+    r._tm = setTimeout(() => r.classList.remove('show'), 520);
+    pokeControls();
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      (player.requestFullscreen || document.documentElement.requestFullscreen).call(player).catch(() => {});
+    }
+  }
+
+  function openExternal() {
+    if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage('open_external');
+    } else if (meta.fallback) {
+      window.open(meta.fallback, '_blank');
+    }
+  }
+
+  // Progress bar scrubbing
+  function progressFromEvent(e) {
+    const rect = progressWrap.getBoundingClientRect();
+    if (!rect.width) return 0;
+    return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+  }
+  progressWrap.addEventListener('pointermove', e => {
+    const frac = progressFromEvent(e);
+    hoverBar.style.width = `${frac * 100}%`;
+    seekTooltip.style.left = `${Math.min(Math.max(frac * 100, 4), 96)}%`;
+    if (activeVideo && Number.isFinite(activeVideo.duration)) {
+      seekTooltip.textContent = fmtTime(frac * activeVideo.duration);
+      if (state.scrubbing) {
+        activeVideo.currentTime = frac * activeVideo.duration;
+        playBar.style.width = `${frac * 100}%`;
+        scrubber.style.left = `${frac * 100}%`;
+        curTimeEl.textContent = fmtTime(activeVideo.currentTime);
+      }
+    }
+  });
+  progressWrap.addEventListener('pointerleave', () => {
+    if (!state.scrubbing) hoverBar.style.width = '0%';
+  });
+  progressWrap.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !activeVideo || !Number.isFinite(activeVideo.duration)) return;
+    state.scrubbing = true;
+    progressWrap.classList.add('dragging');
+    progressWrap.setPointerCapture(e.pointerId);
+    const frac = progressFromEvent(e);
+    activeVideo.currentTime = frac * activeVideo.duration;
+    updateTimeline();
+    pokeControls();
+  });
+  progressWrap.addEventListener('pointerup', e => {
+    if (!state.scrubbing) return;
+    state.scrubbing = false;
+    progressWrap.classList.remove('dragging');
+    try { progressWrap.releasePointerCapture(e.pointerId); } catch {}
+    hoverBar.style.width = '0%';
+    pokeControls();
+  });
+
+  // Volume dragging
+  function volFromEvent(e) {
+    const rect = volSlider.getBoundingClientRect();
+    if (!rect.width) return state.volume;
+    return Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+  }
+  volSlider.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    state.volDragging = true;
+    volArea.classList.add('active');
+    volSlider.setPointerCapture(e.pointerId);
+    setVolume(volFromEvent(e));
+    pokeControls();
+  });
+  volSlider.addEventListener('pointermove', e => {
+    if (!state.volDragging) return;
+    setVolume(volFromEvent(e));
+  });
+  volSlider.addEventListener('pointerup', e => {
+    if (!state.volDragging) return;
+    state.volDragging = false;
+    volArea.classList.remove('active');
+    try { volSlider.releasePointerCapture(e.pointerId); } catch {}
+    pokeControls();
+  });
+
+  // Wheel volume control
+  player.addEventListener('wheel', e => {
+    if (settingsMenu.contains(e.target) || errLog.contains(e.target)) return;
+    e.preventDefault();
+    const cur = activeVideo ? (activeVideo.muted ? 0 : activeVideo.volume) : state.volume;
+    setVolume(cur + (e.deltaY < 0 ? 0.05 : -0.05));
+    showToast(`Громкость: ${Math.round(state.volume * 100)}%`);
+    pokeControls();
+  }, { passive: false });
+
+  // Click & Double-click gesture layer
+  let clickTimer = 0;
+  gestureLayer.addEventListener('click', e => {
+    if (state.menuOpen) { closeSettingsMenu(); return; }
+    if (ctxMenu.classList.contains('open')) { closeCtxMenu(); return; }
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; return; }
+    clickTimer = setTimeout(() => {
+      clickTimer = 0;
+      togglePlay();
+    }, 185);
+  });
+  gestureLayer.addEventListener('dblclick', e => {
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = 0; }
+    const rect = gestureLayer.getBoundingClientRect();
+    const x = (e.clientX - rect.left) / rect.width;
+    if (x < 0.30) seekBy(-10);
+    else if (x > 0.70) seekBy(10);
+    else toggleFullscreen();
+  });
+
+  // Settings menu rendering
+  function closeSettingsMenu() {
+    state.menuOpen = false;
+    settingsMenu.classList.remove('open');
+    settingsBtn.classList.remove('open');
+    pokeControls();
+  }
+  function getCurrentQualityLabel() {
+    if (state.qualityMode.startsWith('hls:') && activeHls && activeHls.levels) {
+      const idx = Number(state.qualityMode.split(':')[1]);
+      const lvl = activeHls.levels[idx];
+      if (lvl) return `${lvl.height}p`;
+    }
+    if (activeCand) return activeCand.label;
+    return 'Авто';
+  }
+  function renderSettingsMenu() {
+    if (state.menuPage === 'main') {
+      const rateLabel = state.rate === 1 ? 'Обычная' : String(state.rate);
+      settingsMenu.innerHTML = `
+        <div class="yt-menu-item" data-act="go-speed">
+          <div class="yt-menu-left">${ICONS.speed}<span>Скорость воспроизведения</span></div>
+          <div class="yt-menu-val"><span>${rateLabel}</span>${ICONS.chevR}</div>
+        </div>
+        <div class="yt-menu-item" data-act="go-quality">
+          <div class="yt-menu-left">${ICONS.quality}<span>Качество</span></div>
+          <div class="yt-menu-val"><span>${escHtml(getCurrentQualityLabel())}</span>${ICONS.chevR}</div>
+        </div>
+        <div class="yt-menu-item" data-act="toggle-loop">
+          <div class="yt-menu-left">${ICONS.loop}<span>Повтор</span></div>
+          <div class="yt-switch ${state.loop ? 'on' : ''}"></div>
+        </div>
+        <div class="yt-menu-item" data-act="toggle-stats">
+          <div class="yt-menu-left">${ICONS.info}<span>Статистика для сисадминов</span></div>
+          <div class="yt-switch ${state.statsOpen ? 'on' : ''}"></div>
+        </div>`;
+    } else if (state.menuPage === 'speed') {
+      const rates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+      settingsMenu.innerHTML = `
+        <div class="yt-menu-head" data-act="back">${ICONS.chevL}<span>Скорость воспроизведения</span></div>
+        ${rates.map(r => `
+          <div class="yt-menu-item" data-rate="${r}">
+            <div class="yt-menu-left">
+              <span class="yt-check">${state.rate === r ? ICONS.check : ''}</span>
+              <span>${r === 1 ? 'Обычная' : r}</span>
+            </div>
+          </div>`).join('')}`;
+    } else if (state.menuPage === 'quality') {
+      let rows = `
+        <div class="yt-menu-item" data-q="auto">
+          <div class="yt-menu-left">
+            <span class="yt-check">${state.qualityMode === 'auto' ? ICONS.check : ''}</span>
+            <span>Авто (быстрый подбор)</span>
+          </div>
+        </div>`;
+      if (activeHls && activeHls.levels && activeHls.levels.length > 1) {
+        const sorted = activeHls.levels.map((l, i) => ({ h: l.height || 0, br: l.bitrate || 0, i }))
+          .sort((a, b) => b.h - a.h || b.br - a.br);
+        for (const l of sorted) {
+          const mode = `hls:${l.i}`;
+          rows += `
+            <div class="yt-menu-item" data-q="${escHtml(mode)}">
+              <div class="yt-menu-left">
+                <span class="yt-check">${state.qualityMode === mode ? ICONS.check : ''}</span>
+                <span>${l.h ? `${l.h}p` : `HLS ${l.i}`}${l.h >= 720 ? '<span class="yt-hd-tag">HD</span>' : ''}</span>
+              </div>
+            </div>`;
+        }
+      }
+      const seenLabels = new Set();
+      for (const c of candidates) {
+        const key = `${c.label}|${c.scheme}`;
+        if (seenLabels.has(key)) continue;
+        seenLabels.add(key);
+        const mode = `cand:${c.url}`;
+        const checked = (state.qualityMode === mode) || (state.qualityMode === 'auto' && activeCand && activeCand.url === c.url);
+        rows += `
+          <div class="yt-menu-item" data-q="${escHtml(mode)}">
+            <div class="yt-menu-left">
+              <span class="yt-check">${checked && state.qualityMode !== 'auto' ? ICONS.check : ''}</span>
+              <span>${escHtml(c.label)}${c.isHd ? '<span class="yt-hd-tag">HD</span>' : ''}</span>
+            </div>
+            <div class="yt-menu-val"><span>${activeCand && activeCand.url === c.url ? 'актив.' : ''}</span></div>
+          </div>`;
+      }
+      settingsMenu.innerHTML = `<div class="yt-menu-head" data-act="back">${ICONS.chevL}<span>Качество</span></div>${rows}`;
+    }
+  }
+
+  settingsMenu.addEventListener('click', e => {
+    const item = e.target.closest('[data-act],[data-rate],[data-q]');
+    if (!item) return;
+    const act = item.dataset.act;
+    if (act === 'go-speed') { state.menuPage = 'speed'; renderSettingsMenu(); return; }
+    if (act === 'go-quality') { state.menuPage = 'quality'; renderSettingsMenu(); return; }
+    if (act === 'back') { state.menuPage = 'main'; renderSettingsMenu(); return; }
+    if (act === 'toggle-loop') {
+      state.loop = !state.loop;
+      lsSet(STORE_KEYS.loop, state.loop);
+      if (activeVideo) activeVideo.loop = state.loop;
+      renderSettingsMenu();
+      showToast(state.loop ? 'Повтор включён' : 'Повтор выключен');
+      return;
+    }
+    if (act === 'toggle-stats') {
+      toggleStats(!state.statsOpen);
+      renderSettingsMenu();
+      return;
+    }
+    if (item.dataset.rate !== undefined) {
+      state.rate = Number(item.dataset.rate) || 1;
+      if (activeVideo) activeVideo.playbackRate = state.rate;
+      closeSettingsMenu();
+      showToast(`Скорость: ${state.rate === 1 ? 'Обычная' : state.rate + 'x'}`);
+      return;
+    }
+    if (item.dataset.q !== undefined) {
+      const q = item.dataset.q;
+      state.qualityMode = q;
+      closeSettingsMenu();
+      if (q === 'auto') {
+        if (activeHls) activeHls.currentLevel = -1;
+        else { failedUrls.clear(); startRace(candidates, activeVideo ? activeVideo.currentTime : 0, activeVideo ? !activeVideo.paused : true); }
+        showToast('Качество: Авто');
+      } else if (q.startsWith('hls:') && activeHls) {
+        const idx = Number(q.split(':')[1]);
+        activeHls.currentLevel = idx;
+        updateHdBadge();
+        showToast(`Качество: ${getCurrentQualityLabel()}`);
+      } else if (q.startsWith('cand:')) {
+        const url = q.slice(5);
+        const found = candidates.find(c => c.url === url);
+        if (found) {
+          const curT = activeVideo ? activeVideo.currentTime : 0;
+          const wasPlaying = activeVideo ? !activeVideo.paused : true;
+          startRace([found], curT, wasPlaying, false);
+          showToast(`Поток: ${found.label}`);
+        }
+      }
+    }
+  });
+
+  // Stats for nerds
+  function updateStats() {
+    if (!state.statsOpen) return;
+    const v = activeVideo;
+    const res = v && v.videoWidth ? `${v.videoWidth}x${v.videoHeight}` : '—';
+    let bufSec = 0;
+    if (v && v.buffered && v.buffered.length) {
+      for (let i = 0; i < v.buffered.length; i++) {
+        if (v.buffered.start(i) <= v.currentTime + 0.5) bufSec = Math.max(bufSec, v.buffered.end(i) - v.currentTime);
+      }
+    }
+    let dropped = '—';
+    if (v && typeof v.getVideoPlaybackQuality === 'function') {
+      const q = v.getVideoPlaybackQuality();
+      dropped = `${q.droppedVideoFrames} / ${q.totalVideoFrames}`;
+    }
+    statsBody.textContent =
+      `Format:     ${activeCand ? activeCand.label : '—'}\n` +
+      `Host:       ${activeCand ? activeCand.host : '—'}\n` +
+      `Resolution: ${res}  (speed ${state.rate}x)\n` +
+      `Connect:    ${lastLoadMs ? `${lastLoadMs} ms (probe #${winnerAttemptNo}/${candidates.length})` : '—'}\n` +
+      `Buffer:     ${bufSec.toFixed(1)} s\n` +
+      `Dropped:    ${dropped}\n` +
+      `Volume:     ${Math.round((v ? v.volume : state.volume) * 100)}%${(v ? v.muted : state.muted) ? ' (muted)' : ''}`;
+  }
+  function toggleStats(on) {
+    state.statsOpen = !!on;
+    statsPanel.classList.toggle('visible', state.statsOpen);
+    clearInterval(statsTimer);
+    if (state.statsOpen) {
+      updateStats();
+      statsTimer = setInterval(updateStats, 500);
+    }
+  }
+  statsClose.addEventListener('click', () => toggleStats(false));
+
+  // Context menu
+  function closeCtxMenu() { ctxMenu.classList.remove('open'); }
+  player.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    ctxMenu.innerHTML = `
+      <div class="yt-ctx-item" data-ctx="loop"><span>Повтор</span><span>${state.loop ? '✓' : ''}</span></div>
+      <div class="yt-ctx-item" data-ctx="copy"><span>Скопировать URL потока</span></div>
+      <div class="yt-ctx-item" data-ctx="ext"><span>Открыть в Steam / браузере</span></div>
+      <div class="yt-ctx-sep"></div>
+      <div class="yt-ctx-item" data-ctx="reload"><span>Переподключить поток</span></div>
+      <div class="yt-ctx-item" data-ctx="stats"><span>Статистика для сисадминов</span></div>`;
+    ctxMenu.classList.add('open');
+    const mw = 230, mh = 180;
+    ctxMenu.style.left = `${Math.min(e.clientX, window.innerWidth - mw)}px`;
+    ctxMenu.style.top = `${Math.min(e.clientY, window.innerHeight - mh)}px`;
+  });
+  ctxMenu.addEventListener('click', e => {
+    const it = e.target.closest('[data-ctx]');
+    if (!it) return;
+    const act = it.dataset.ctx;
+    closeCtxMenu();
+    if (act === 'loop') {
+      state.loop = !state.loop;
+      lsSet(STORE_KEYS.loop, state.loop);
+      if (activeVideo) activeVideo.loop = state.loop;
+      showToast(state.loop ? 'Повтор включён' : 'Повтор выключен');
+    } else if (act === 'copy' && activeCand) {
+      navigator.clipboard?.writeText(activeCand.url).then(() => showToast('URL скопирован')).catch(() => showToast('Не удалось скопировать'));
+    } else if (act === 'ext') {
+      openExternal();
+    } else if (act === 'reload') {
+      failedUrls.clear();
+      state.qualityMode = 'auto';
+      startRace(candidates, 0, true);
+    } else if (act === 'stats') {
+      toggleStats(!state.statsOpen);
+    }
+  });
+
+  // Buttons wiring
+  playBtn.addEventListener('click', togglePlay);
+  bigPlayBtn.addEventListener('click', togglePlay);
+  muteBtn.addEventListener('click', toggleMute);
+  unmutePill.addEventListener('click', () => {
+    state.muted = false;
+    state.autoplayMutedFallback = false;
+    lsSet(STORE_KEYS.muted, false);
+    if (activeVideo) { activeVideo.muted = false; if (activeVideo.volume < 0.05) activeVideo.volume = 0.7; }
+    updateVolumeUI();
+    triggerBezel(ICONS.volHigh);
+  });
+  settingsBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    closeCtxMenu();
+    if (state.menuOpen) { closeSettingsMenu(); }
+    else {
+      state.menuOpen = true;
+      state.menuPage = 'main';
+      renderSettingsMenu();
+      settingsMenu.classList.add('open');
+      settingsBtn.classList.add('open');
+      setControlsVisible(true);
+      clearTimeout(hideCtrlTimer);
+    }
+  });
+  pipBtn.addEventListener('click', () => {
+    if (!activeVideo) return;
+    if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
+    else activeVideo.requestPictureInPicture?.().catch(() => showToast('PiP недоступен'));
+  });
+  fitBtn.addEventListener('click', () => {
+    state.fill = !state.fill;
+    lsSet(STORE_KEYS.fill, state.fill);
+    player.classList.toggle('fill-mode', state.fill);
+    showToast(state.fill ? 'Режим: Заполнение' : 'Режим: По размеру');
+  });
+  fsBtn.addEventListener('click', toggleFullscreen);
+  openExtTopBtn.addEventListener('click', openExternal);
+  openExtErrBtn.addEventListener('click', openExternal);
+  retryBtn.addEventListener('click', () => {
+    logs.length = 0;
+    failedUrls.clear();
+    state.qualityMode = 'auto';
+    startRace(candidates, 0, true);
+  });
+  toggleLogBtn.addEventListener('click', () => { errLog.classList.toggle('visible'); });
+
+  document.addEventListener('fullscreenchange', updateFsIcon);
+  document.addEventListener('click', e => {
+    if (state.menuOpen && !settingsMenu.contains(e.target) && !settingsBtn.contains(e.target)) closeSettingsMenu();
+    if (ctxMenu.classList.contains('open') && !ctxMenu.contains(e.target)) closeCtxMenu();
+  });
+
+  // Auto-hide controls on mouse inactivity
+  player.addEventListener('mousemove', pokeControls);
+  player.addEventListener('mouseleave', () => { if (!state.menuOpen && !state.scrubbing) setControlsVisible(false); });
+
+  // YouTube keyboard shortcuts
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
+    else if (k === 'm') { e.preventDefault(); toggleMute(); }
+    else if (k === 'f') { e.preventDefault(); toggleFullscreen(); }
+    else if (k === 'j') { e.preventDefault(); seekBy(-10); }
+    else if (k === 'l') { e.preventDefault(); seekBy(10); }
+    else if (k === 'arrowleft') { e.preventDefault(); seekBy(-5); }
+    else if (k === 'arrowright') { e.preventDefault(); seekBy(5); }
+    else if (k === 'arrowup') {
+      e.preventDefault();
+      setVolume((activeVideo ? activeVideo.volume : state.volume) + 0.05);
+      showToast(`Громкость: ${Math.round(state.volume * 100)}%`);
+      pokeControls();
+    }
+    else if (k === 'arrowdown') {
+      e.preventDefault();
+      setVolume((activeVideo ? activeVideo.volume : state.volume) - 0.05);
+      showToast(`Громкость: ${Math.round(state.volume * 100)}%`);
+      pokeControls();
+    }
+    else if (k >= '0' && k <= '9' && activeVideo && Number.isFinite(activeVideo.duration)) {
+      e.preventDefault();
+      activeVideo.currentTime = activeVideo.duration * (Number(k) / 10);
+      updateTimeline();
+      pokeControls();
+    }
+    else if (k === 'escape') {
+      if (state.menuOpen) closeSettingsMenu();
+      else if (ctxMenu.classList.contains('open')) closeCtxMenu();
+      else if (state.statsOpen) toggleStats(false);
+    }
+    else if (e.key === '>' && activeVideo) {
+      state.rate = Math.min(2, +(state.rate + 0.25).toFixed(2));
+      activeVideo.playbackRate = state.rate;
+      showToast(`Скорость: ${state.rate}x`);
+    }
+    else if (e.key === '<' && activeVideo) {
+      state.rate = Math.max(0.25, +(state.rate - 0.25).toFixed(2));
+      activeVideo.playbackRate = state.rate;
+      showToast(`Скорость: ${state.rate}x`);
+    }
+    else if (k === ',' && activeVideo && activeVideo.paused) {
+      activeVideo.currentTime = Math.max(0, activeVideo.currentTime - 1 / 30);
+    }
+    else if (k === '.' && activeVideo && activeVideo.paused) {
+      activeVideo.currentTime = Math.min(activeVideo.duration || 0, activeVideo.currentTime + 1 / 30);
+    }
+  });
+
+  window.addEventListener('error', e => { addLog(`JS: ${e.message || e}`); });
+
+  // Init
+  updatePlayIcon();
+  updateVolumeUI();
+  updateFsIcon();
+  startRace(candidates, 0, true);
+})();
+</script>
+</body>
+</html>

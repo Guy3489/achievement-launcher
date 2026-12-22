@@ -587,7 +587,7 @@
                             Background="{DynamicResource BgElevated}" Foreground="{DynamicResource TextSecondary}"
                             BorderThickness="0" Padding="4,7" Margin="2,0,2,0"
                             FontSize="10.5" FontWeight="SemiBold" Cursor="Hand"
-                            ToolTip="Все игры, найденные в локальных данных Steam. Список может быть неполным и не равен полному списку покупок аккаунта."
+                            ToolTip="Все игры аккаунта из Steam Web API, если настроен ключ; иначе — локально обнаруженные игры."
                             Click="BtnFilterAll_Click">
                         <Button.Template>
                             <ControlTemplate TargetType="Button">

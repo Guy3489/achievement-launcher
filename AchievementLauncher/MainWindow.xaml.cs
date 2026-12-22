@@ -191,6 +191,7 @@ namespace AchievementLauncher
             public bool DisconnectOnGameChange { get; set; } = true;
             public bool AutoConnectSteamOnSelect { get; set; } = false;
             public uint LastOpenedAppId { get; set; } = 0;
+            public string SteamWebApiKey { get; set; } = string.Empty;
         }
 
         private sealed class SeasonParticle
@@ -1211,6 +1212,7 @@ namespace AchievementLauncher
             uint prevLastAppId = _settings.LastOpenedAppId;
             _isLoadingSettings = true;
             _settings = new AppSettings { LastOpenedAppId = prevLastAppId };
+            if (SteamApiKeyBox != null) SteamApiKeyBox.Clear();
             SelectThemeComboItem(_settings.ThemeMode); SelectFpsComboItem(_settings.EffectsFps);
             SelectComboItemByTag(ParticleDensityComboBox, _settings.ParticleDensity, 1);
             SelectComboItemByTag(BitmapQualityComboBox, _settings.BitmapQuality, 1);
@@ -1279,6 +1281,7 @@ namespace AchievementLauncher
             SelectThemeComboItem(_settings.ThemeMode); SelectFpsComboItem(_settings.EffectsFps);
             SelectComboItemByTag(ParticleDensityComboBox, _settings.ParticleDensity, 1);
             SelectComboItemByTag(BitmapQualityComboBox, _settings.BitmapQuality, 1);
+            if (SteamApiKeyBox != null) SteamApiKeyBox.Password = _settings.SteamWebApiKey ?? string.Empty;
             SyncSettingsCheckboxes();
             ApplyTheme(); ApplySettingsVisuals(); ApplyBitmapScalingSettings();
             _isLoadingSettings = false;
@@ -1302,6 +1305,16 @@ namespace AchievementLauncher
         }
 
         private void BtnSettings_Click(object sender, RoutedEventArgs e) { if (SettingsOverlay != null) SettingsOverlay.Visibility = Visibility.Visible; }
+        private void BtnSaveSteamApiKey_Click(object sender, RoutedEventArgs e)
+        {
+            _settings.SteamWebApiKey = SteamApiKeyBox?.Password.Trim() ?? string.Empty;
+            SaveSettings();
+            ShowToast(string.IsNullOrWhiteSpace(_settings.SteamWebApiKey)
+                ? "Ключ Steam API удалён. Используются локальные данные."
+                : "Ключ Steam API сохранён. Обновляю библиотеку…");
+            LoadGames();
+        }
+
         private void BtnCloseSettings_Click(object sender, RoutedEventArgs e) { if (SettingsOverlay != null) SettingsOverlay.Visibility = Visibility.Collapsed; }
         private void SettingsOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) { if (SettingsOverlay != null) SettingsOverlay.Visibility = Visibility.Collapsed; }
         private void SettingsCard_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => e.Handled = true;
@@ -1446,6 +1459,56 @@ namespace AchievementLauncher
                 .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
 
+        private static List<SteamGame> MergeOwnedAndLocalGames(
+            IEnumerable<SteamGame> ownedGames,
+            IEnumerable<SteamGame> localGames)
+        {
+            var byId = ownedGames
+                .Where(g => g.AppId > 0)
+                .GroupBy(g => g.AppId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            foreach (var local in localGames)
+            {
+                if (local.AppId == 0) continue;
+
+                if (!byId.TryGetValue(local.AppId, out var owned))
+                {
+                    byId[local.AppId] = local;
+                    continue;
+                }
+
+                owned.IsInstalled |= local.IsInstalled;
+                owned.IsFromOtherAccount |= local.IsFromOtherAccount;
+
+                if (string.IsNullOrWhiteSpace(owned.OwnerSteamId))
+                    owned.OwnerSteamId = local.OwnerSteamId;
+
+                bool ownedNameIsPlaceholder =
+                    string.IsNullOrWhiteSpace(owned.Name) ||
+                    owned.Name.StartsWith("Игра (AppID ", StringComparison.OrdinalIgnoreCase);
+                if (ownedNameIsPlaceholder && !string.IsNullOrWhiteSpace(local.Name))
+                    owned.Name = local.Name;
+
+                if (!string.IsNullOrWhiteSpace(local.StoreType) && local.DetailsLoaded)
+                {
+                    owned.StoreType = local.StoreType;
+                    owned.DetailsLoaded = true;
+                }
+
+                if (!string.IsNullOrWhiteSpace(local.HeaderImageUrl))
+                    owned.HeaderImageUrl = local.HeaderImageUrl;
+                if (string.IsNullOrWhiteSpace(owned.ShortDescription))
+                    owned.ShortDescription = local.ShortDescription;
+                if (string.IsNullOrWhiteSpace(owned.Developer))
+                    owned.Developer = local.Developer;
+                if (string.IsNullOrWhiteSpace(owned.ReleaseDate))
+                    owned.ReleaseDate = local.ReleaseDate;
+            }
+
+            return byId.Values.ToList();
+        }
+
         private async void LoadGames()
         {
             List<SteamGame> rawGames;
@@ -1455,15 +1518,43 @@ namespace AchievementLauncher
                 _allGames = NormalizeGamesList(rawGames);
                 _isGamesLoaded = true;
                 ApplyGamesFilter();
-                if (StatusText != null)
-                    StatusText.Text = _allGames.Count > 0
-                        ? $"Локально найдено: {_allGames.Count} игр · установлено: {_allGames.Count(g => g.IsInstalled)}."
-                        : "В локальных данных Steam не найдено игр.";
-            }
-            catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка загрузки игр: {ex.Message}"; return; }
 
-            // Определяем тип приложения в Steam Store API для всей локально найденной библиотеки.
-            // Это необходимо, чтобы демо-версии попадали в отдельную вкладку, даже если их не открывали вручную.
+                if (!string.IsNullOrWhiteSpace(_settings.SteamWebApiKey))
+                {
+                    if (StatusText != null)
+                        StatusText.Text = $"Локально найдено: {_allGames.Count}. Запрашиваю полный список аккаунта Steam…";
+
+                    var ownedResult = await SteamGameLoader.LoadOwnedGamesAsync(_settings.SteamWebApiKey);
+                    if (ownedResult.Success)
+                    {
+                        rawGames = MergeOwnedAndLocalGames(ownedResult.Games, rawGames);
+                        _allGames = NormalizeGamesList(rawGames);
+                        ApplyGamesFilter();
+
+                        if (StatusText != null)
+                            StatusText.Text = $"Библиотека Steam: {_allGames.Count} игр · установлено: {_allGames.Count(g => g.IsInstalled)}.";
+                    }
+                    else if (StatusText != null)
+                    {
+                        StatusText.Text = $"Локально найдено: {_allGames.Count} игр. Полный список недоступен: {ownedResult.Message}";
+                    }
+                }
+                else if (StatusText != null)
+                {
+                    StatusText.Text = _allGames.Count > 0
+                        ? $"Локально найдено: {_allGames.Count} игр · установлено: {_allGames.Count(g => g.IsInstalled)}. Для полного списка настройте Steam Web API в параметрах."
+                        : "В локальных данных Steam не найдено игр. Для полного списка настройте Steam Web API в параметрах.";
+                }
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (StatusText != null) StatusText.Text = $"Ошибка загрузки игр: {ex.Message}";
+                return;
+            }
+
+            // OwnedGames supplies the complete account catalog; local-only entries still
+            // need Store metadata classification so demos and non-game apps are filtered.
             _gameTypeScanCts?.Cancel();
             _gameTypeScanCts?.Dispose();
             _gameTypeScanCts = new CancellationTokenSource();

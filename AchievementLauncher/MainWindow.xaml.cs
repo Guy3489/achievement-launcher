@@ -577,6 +577,53 @@ namespace AchievementLauncher
             catch (Exception ex) { LogCrash(ex); MessageBox.Show($"Не удалось открыть ссылку: {ex.Message}"); }
         }
 
+        private static void LaunchSteamGame(uint appId)
+        {
+            if (appId == 0)
+                throw new ArgumentOutOfRangeException(nameof(appId), "Некорректный AppID.");
+
+            var errors = new List<Exception>();
+            string? steamPath = SteamGameLoader.GetSteamPath();
+            string steamExe = string.IsNullOrWhiteSpace(steamPath)
+                ? string.Empty
+                : System.IO.Path.Combine(steamPath, "steam.exe");
+
+            // Start the Steam client directly first. URI handlers can be missing or
+            // incorrectly registered on Windows even when Steam itself is installed.
+            if (File.Exists(steamExe))
+            {
+                try
+                {
+                    var startInfo = new ProcessStartInfo
+                    {
+                        FileName = steamExe,
+                        UseShellExecute = false
+                    };
+                    startInfo.ArgumentList.Add("-applaunch");
+                    startInfo.ArgumentList.Add(appId.ToString());
+                    using var process = Process.Start(startInfo);
+                    if (process != null) return;
+                    errors.Add(new InvalidOperationException("Steam не вернул процесс запуска."));
+                }
+                catch (Exception ex) { errors.Add(ex); }
+            }
+
+            // Fallback for non-standard Steam installations and URI registrations.
+            try
+            {
+                using var process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = $"steam://rungameid/{appId}",
+                    UseShellExecute = true
+                });
+                if (process != null) return;
+                errors.Add(new InvalidOperationException("Windows не смог открыть ссылку Steam."));
+            }
+            catch (Exception ex) { errors.Add(ex); }
+
+            throw new AggregateException("Не удалось передать запуск игры клиенту Steam.", errors);
+        }
+
         private static bool? TryCheckSteamworksSubscription(uint appId)
         {
             try
@@ -714,7 +761,18 @@ namespace AchievementLauncher
                 ShowToast("Нельзя запустить: нет лицензии", isError: true);
                 return;
             }
-            OpenSteamOrWebUrl($"steam://rungameid/{_currentGame.AppId}");
+            try
+            {
+                LaunchSteamGame(_currentGame.AppId);
+                if (StatusText != null) StatusText.Text = $"Передан запрос на запуск «{_currentGame.Name}» в Steam.";
+                ShowToast("Запускаю игру через Steam…");
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (StatusText != null) StatusText.Text = $"Не удалось запустить игру: {ex.GetBaseException().Message}";
+                ShowToast("Steam не смог запустить игру", isError: true);
+            }
         }
 
         private void BtnOpenSteamLibrary_Click(object sender, RoutedEventArgs e)
@@ -2985,10 +3043,19 @@ namespace AchievementLauncher
             }
 
             uint expectedAppId = _currentGame!.AppId;
-            if (_settings.ConfirmBulkActions && MessageBox.Show($"Сбросить все достижения для «{_currentGame.Name}»?", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            string expectedGameName = _currentGame.Name;
+            if (_settings.ConfirmBulkActions &&
+                MessageBox.Show(
+                    $"Сбросить все достижения для «{expectedGameName}»? Игровая статистика при этом не изменится.",
+                    "Подтверждение",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                return;
 
             _autoSaveTimer?.Stop();
             await _steamLock.WaitAsync();
+            TaskCompletionSource<Result>? storedSignal = null;
+            Action<Result>? storedHandler = null;
             try
             {
                 if (!IsSteamConnectedToCurrentGame() || _currentGame!.AppId != expectedAppId)
@@ -2997,36 +3064,105 @@ namespace AchievementLauncher
                     return;
                 }
 
-                foreach (var ach in SafeReadSteamAchievements()) if (ach.State) ach.Clear();
-                SteamUserStats.ResetAll(false);
-                bool stored = SteamUserStats.StoreStats();
-                // Allow the automatic callback loop to process StoreStats completion.
-                await Task.Delay(500);
+                var before = SafeReadSteamAchievements();
+                if (before.Count == 0)
+                {
+                    ShowToast("Steam не вернул достижения этой игры", isError: true);
+                    return;
+                }
+
+                int unlockedBefore = before.Count(a => a.State);
+                if (unlockedBefore == 0)
+                {
+                    if (StatusText != null) StatusText.Text = "Все достижения уже сброшены.";
+                    ShowToast("Нет открытых достижений для сброса");
+                    return;
+                }
+
+                // Clear only achievement flags. ResetAll(false) resets the game's stats,
+                // while ResetAll(true) also clears stats unrelated to achievements.
+                foreach (var achievement in before)
+                    if (achievement.State)
+                        achievement.Clear();
+
+                storedSignal = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+                storedHandler = result => storedSignal.TrySetResult(result);
+                SteamUserStats.OnUserStatsStored += storedHandler;
+
+                bool storeStarted = SteamUserStats.StoreStats();
+                if (!storeStarted)
+                {
+                    if (StatusText != null) StatusText.Text = "Steam отклонил сохранение сброса. Проверьте подключение и повторите попытку.";
+                    ShowToast("Не удалось отправить сброс в Steam", isError: true);
+                    return;
+                }
+
+                // Steam callbacks are pumped by the WPF timer; wait for its real result
+                // instead of relying on a fixed delay and displaying stale local state.
+                Task completed = await Task.WhenAny(storedSignal.Task, Task.Delay(TimeSpan.FromSeconds(12)));
+                if (completed != storedSignal.Task)
+                {
+                    if (StatusText != null) StatusText.Text = "Steam не подтвердил сохранение сброса. Проверьте подключение к Steam.";
+                    ShowToast("Не получено подтверждение Steam", isError: true);
+                    return;
+                }
+
+                Result storeResult = await storedSignal.Task;
+                if (storeResult != Result.OK)
+                {
+                    if (StatusText != null) StatusText.Text = $"Steam не сохранил сброс: {storeResult}.";
+                    ShowToast($"Steam отклонил сброс: {storeResult}", isError: true);
+                    return;
+                }
+
                 if (!IsSteamConnectedToCurrentGame() || _currentGame!.AppId != expectedAppId)
                 {
                     if (StatusText != null) StatusText.Text = "Сессия Steam изменилась до завершения сброса.";
                     return;
                 }
-                var fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
+
+                var fresh = SafeReadSteamAchievements()
+                    .GroupBy(a => a.Identifier)
+                    .ToDictionary(g => g.Key, g => g.First());
+
                 _isSyncingAchievements = true;
                 int stillUnlocked = 0;
                 try
                 {
                     foreach (var item in _achievements)
-                        if (!string.IsNullOrWhiteSpace(item.Id) && fresh.TryGetValue(item.Id, out var ach))
-                        {
-                            item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
-                            ApplyAchievementIconForState(_lastSelectedAppId, item);
-                            if (ach.State) stillUnlocked++;
-                        }
+                    {
+                        if (string.IsNullOrWhiteSpace(item.Id) || !fresh.TryGetValue(item.Id, out var achievement))
+                            continue;
+
+                        item.IsUnlocked = achievement.State;
+                        item.UnlockTime = achievement.State ? achievement.UnlockTime : null;
+                        ApplyAchievementIconForState(expectedAppId, item);
+                        if (achievement.State) stillUnlocked++;
+                    }
                 }
                 finally { _isSyncingAchievements = false; }
+
                 RebuildDisplayedAchievements();
                 if (StatusText != null)
-                    StatusText.Text = !stored ? "Не удалось сохранить изменения." : stillUnlocked == 0 ? $"Все достижения сброшены! (0 из {_achievements.Count})" : $"Осталось открыто: {stillUnlocked} из {_achievements.Count}.";
+                    StatusText.Text = stillUnlocked == 0
+                        ? $"Steam подтвердил сброс! (0 из {_achievements.Count})"
+                        : $"Steam сохранил запрос, но осталось открыто: {stillUnlocked} из {_achievements.Count}.";
+
+                ShowToast(stillUnlocked == 0
+                    ? $"Достижения сброшены ({_achievements.Count})"
+                    : $"Осталось открыто: {stillUnlocked}", isError: stillUnlocked > 0);
             }
-            catch (Exception ex) { LogCrash(ex); MessageBox.Show($"Ошибка сброса: {ex.Message}"); }
-            finally { _steamLock.Release(); }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                MessageBox.Show($"Ошибка сброса: {ex.GetBaseException().Message}");
+            }
+            finally
+            {
+                if (storedHandler != null)
+                    SteamUserStats.OnUserStatsStored -= storedHandler;
+                _steamLock.Release();
+            }
         }
 
         private async void BtnSave_Click(object sender, RoutedEventArgs e)

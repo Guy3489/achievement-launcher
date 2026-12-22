@@ -294,7 +294,8 @@ public static class SidebarTabController
         AppSettings settings,
         double expandedWidth = 280)
     {
-        if (settings?.General == null) return;`r`n        bool collapsed = settings.General.IsSidebarCollapsed;
+        if (settings?.General == null) return;
+        bool collapsed = settings.General.IsSidebarCollapsed;
 
         if (sidebar != null) sidebar.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         if (sidebarColumn != null)

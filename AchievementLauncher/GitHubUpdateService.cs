@@ -37,11 +37,6 @@ public sealed class GitHubUpdateService
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
         return ver is null ? "1.0.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
     }
-    <PropertyGroup>
-  <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-  <SelfContained>true</SelfContained>
-  <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
-</PropertyGroup>
     public async Task<UpdateCheckResult> CheckForUpdateAsync(CancellationToken ct = default)
     {
         var current = GetCurrentVersion();
@@ -130,11 +125,34 @@ public sealed class GitHubUpdateService
 
     public static void LaunchInstallerAndExit(string installerPath)
     {
+        string logPath = System.IO.Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AchievementLauncher",
+            "installer-launch.log");
+
+        try
+        {
+            System.IO.Directory.CreateDirectory(
+                System.IO.Path.GetDirectoryName(logPath)!);
+
+            System.IO.File.AppendAllText(
+                logPath,
+                $"ВЫЗОВ: {DateTime.Now:O}\n" +
+                $"Путь установщика: {installerPath}\n" +
+                $"Стек вызовов:\n" +
+                new System.Diagnostics.StackTrace(1, true) +
+                "\n-------------------------\n");
+        }
+        catch
+        {
+        }
+
         Process.Start(new ProcessStartInfo
         {
             FileName = installerPath,
             UseShellExecute = true
         });
+
         System.Windows.Application.Current.Shutdown();
     }
 

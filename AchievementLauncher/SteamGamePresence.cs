@@ -45,13 +45,14 @@ public sealed class SteamGamePresence
         if (appId == 0)
             return false;
 
-        if (SteamLicenseService.ExternalOwnershipCheck != null &&
-            SteamLicenseService.ExternalOwnershipCheck(appId) == true)
-            return true;
-
         foreach (string dir in GetDirectories())
         {
-            if (File.Exists(Path.Combine(dir, $"appmanifest_{appId}.acf")))
+            string manifest = Path.Combine(
+                dir,
+                $"appmanifest_{appId}.acf"
+            );
+
+            if (SteamGameLoader.IsManifestInstalled(manifest, dir))
                 return true;
         }
 
@@ -70,9 +71,16 @@ public sealed class SteamGamePresence
             foreach (string file in Directory.EnumerateFiles(dir, "appmanifest_*.acf"))
             {
                 string name = Path.GetFileNameWithoutExtension(file);
-                string rawId = name.Replace("appmanifest_", string.Empty, StringComparison.OrdinalIgnoreCase);
-                if (uint.TryParse(rawId, out uint appId))
+                string rawId = name.Replace(
+                    "appmanifest_",
+                    string.Empty,
+                    StringComparison.OrdinalIgnoreCase);
+
+                if (uint.TryParse(rawId, out uint appId) &&
+                    SteamGameLoader.IsManifestInstalled(file, dir))
+                {
                     result.Add(appId);
+                }
             }
         }
 

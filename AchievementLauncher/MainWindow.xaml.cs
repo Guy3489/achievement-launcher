@@ -1,4 +1,5 @@
-﻿using AchievementLauncher.Services;
+using AchievementLauncher.Services;
+using Microsoft.Web.WebView2.Core;
 using Steamworks;
 using Steamworks.Data;
 using System;
@@ -14,6 +15,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -27,6 +29,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using System.Xml.Linq;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 
 namespace AchievementLauncher
 {
@@ -207,6 +211,13 @@ namespace AchievementLauncher
             if (FindName("LaunchRequiredOverlayText") is not TextBlock overlay)
                 return;
 
+            overlay.FontSize = 15;
+            overlay.FontWeight = FontWeights.SemiBold;
+            overlay.TextAlignment = TextAlignment.Center;
+            overlay.TextWrapping = TextWrapping.Wrap;
+            overlay.Opacity = 0.85;
+            overlay.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
+
             bool show = requiresLaunchToView && _achievements.Count == 0 && !IsSteamConnectedToCurrentGame();
             overlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -299,7 +310,7 @@ namespace AchievementLauncher
                 foreach (var id in ids)
                 {
                     if (!string.IsNullOrWhiteSpace(id) &&
-                        !target.Contains(id, StringComparer.OrdinalIgnoreCase))
+                        !target.Any(existing => string.Equals(existing, id, StringComparison.OrdinalIgnoreCase)))
                     {
                         target.Add(id);
                     }
@@ -389,6 +400,7 @@ namespace AchievementLauncher
 
         private sealed class AppSettings
         {
+            public bool AllowFullscreen { get; set; } = false;
             public Dictionary<string, List<string>> PinnedAchievementsByUserApp { get; set; } = new(StringComparer.OrdinalIgnoreCase);
             public bool PinAchievementsToTopOfList { get; set; } = true;
             public Dictionary<uint, List<string>> PinnedAchievementsByApp { get; set; } = new();
@@ -484,6 +496,7 @@ namespace AchievementLauncher
         private readonly ConcurrentDictionary<uint, SemaphoreSlim> _manifestLocks = new();
         private readonly ConcurrentDictionary<string, byte> _inFlightIcons = new();
         private readonly ConcurrentDictionary<uint, LicenseCheckResult> _licenseCache = new();
+        private readonly ConcurrentDictionary<uint, byte> _gameNameRefreshInProgress = new();
         private readonly SemaphoreSlim _steamLock = new(1, 1);
         private readonly SemaphoreSlim _visibleIconSemaphore = new(12);
         private readonly SemaphoreSlim _bgIconSemaphore = new(4);
@@ -528,8 +541,15 @@ namespace AchievementLauncher
         private CancellationTokenSource? _updateCts;
         private CancellationTokenSource? _licenseScanCts;
         private CancellationTokenSource? _connectCts;
+        private CancellationTokenSource? _videoLoadCts;
         private ScrollViewer? _achievementsScrollViewer;
         private DispatcherTimer? _sidebarTimer;
+        private DispatcherTimer? _gameProcessMonitorTimer;
+
+        private uint _monitoredGameAppId;
+        private string? _monitoredGameInstallDirectory;
+        private bool _gameProcessWasSeen;
+        private bool _isCheckingGameProcesses;
         private DispatcherTimer? _toastTimer;
         private DispatcherTimer? _placeholderTimer;
         private DispatcherTimer? _seasonTimer;
@@ -574,7 +594,16 @@ namespace AchievementLauncher
             try
             {
                 Directory.CreateDirectory(AppDataDir);
-                File.AppendAllText(CrashLogPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\n---\n");
+                string safeDetails = ex.ToString();
+                safeDetails = Regex.Replace(safeDetails, @"(?<!\d)\d{17}(?!\d)", "[STEAM_ID]");
+                string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                if (!string.IsNullOrWhiteSpace(userProfile))
+                    safeDetails = safeDetails.Replace(userProfile, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+                string existingLog = PrivacyStorageService.LoadProtectedJson<string>(CrashLogPath) ?? string.Empty;
+                string updatedLog = existingLog + $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {safeDetails}\n---\n";
+                if (updatedLog.Length > 500_000)
+                    updatedLog = updatedLog[^500_000..];
+                PrivacyStorageService.SaveProtectedJson(CrashLogPath, updatedLog);
             }
             catch { }
         }
@@ -593,8 +622,16 @@ namespace AchievementLauncher
                 AchievementsList.Loaded += AchievementsList_Loaded;
             }
 
+            if (GamesList != null)
+            {
+                GamesList.AddHandler(
+                    ScrollViewer.ScrollChangedEvent,
+                    new ScrollChangedEventHandler(GamesList_ScrollChanged));
+            }
+
             SizeChanged += MainWindow_SizeChanged;
             StateChanged += MainWindow_StateChanged;
+            SourceInitialized += (_, _) => ApplyWindowMaximizePolicy();
             Loaded += (_, _) => UpdateFullscreenScaling();
 
             Application.Current.DispatcherUnhandledException += (_, args) =>
@@ -626,14 +663,50 @@ namespace AchievementLauncher
             _ = Dispatcher.BeginInvoke(new Action(LoadGames), DispatcherPriority.Background);
         }
 
+        private ContextMenu? _hookedActionsMenu;
+        private long _actionsMenuClosedTick;
+
         private void BtnActionsMenu_Click(object sender, RoutedEventArgs e)
         {
             try
             {
                 if (sender is not Button btn || btn.ContextMenu == null) return;
-                btn.ContextMenu.PlacementTarget = btn;
-                btn.ContextMenu.Placement = PlacementMode.Bottom;
-                btn.ContextMenu.IsOpen = true;
+
+                var menu = btn.ContextMenu;
+                if (!ReferenceEquals(_hookedActionsMenu, menu))
+                {
+                    _hookedActionsMenu = menu;
+                    menu.Closed += (s, _) =>
+                    {
+                        if (s is ContextMenu cm &&
+                            cm.PlacementTarget is Button target &&
+                            target.IsLoaded && target.IsVisible)
+                        {
+                            Point pos = Mouse.GetPosition(target);
+                            bool overButton = pos.X >= 0 && pos.X <= target.ActualWidth &&
+                                              pos.Y >= 0 && pos.Y <= target.ActualHeight;
+                            if (overButton)
+                                _actionsMenuClosedTick = Environment.TickCount64;
+                        }
+                    };
+                }
+
+                if (menu.IsOpen)
+                {
+                    menu.IsOpen = false;
+                    return;
+                }
+
+                if (_actionsMenuClosedTick != 0 && Environment.TickCount64 - _actionsMenuClosedTick < 300)
+                {
+                    _actionsMenuClosedTick = 0;
+                    return;
+                }
+
+                menu.PlacementTarget = btn;
+                menu.Placement = PlacementMode.Custom;
+                menu.CustomPopupPlacementCallback = ActionsMenu_CustomPopupPlacement;
+                menu.IsOpen = true;
             }
             catch (Exception ex)
             {
@@ -642,14 +715,691 @@ namespace AchievementLauncher
             }
         }
 
-        private void BtnOpenDiscussions_Click(object sender, RoutedEventArgs e)
+        private const int GwlStyle = -16;
+        private const int WsMaximizeBox = 0x00010000;
+        private const uint SwpNoSize = 0x0001;
+        private const uint SwpNoMove = 0x0002;
+        private const uint SwpNoZOrder = 0x0004;
+        private const uint SwpFrameChanged = 0x0020;
+
+        [DllImport("user32.dll")]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll")]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
+
+        private void ApplyWindowMaximizePolicy()
         {
-            if (_currentGame == null) return;
-            string url = _settings.OpenLinksInSteam
-                ? $"steam://url/GameHubDiscussions/{_currentGame.AppId}"
-                : $"https://steamcommunity.com/app/{_currentGame.AppId}/discussions/";
-            OpenSteamOrWebUrl(url);
+            bool allow = _settings.AllowFullscreen;
+
+            if (!allow && WindowState == WindowState.Maximized)
+                WindowState = WindowState.Normal;
+
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd == IntPtr.Zero) return;
+
+            int style = GetWindowLong(hwnd, GwlStyle);
+            int newStyle = allow ? (style | WsMaximizeBox) : (style & ~WsMaximizeBox);
+            if (newStyle != style)
+            {
+                SetWindowLong(hwnd, GwlStyle, newStyle);
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SwpNoMove | SwpNoSize | SwpNoZOrder | SwpFrameChanged);
+            }
         }
+
+        private bool _isFiltersHovered;
+        private double _filtersTargetOffset;
+        private double _filtersBounceOffset;
+        private double _leftArrowTargetOpacity = -1;
+        private double _rightArrowTargetOpacity = -1;
+        private bool _isFiltersAnimRunning;
+        private double _filtersLastFrameSec;
+        private readonly System.Diagnostics.Stopwatch _filtersAnimWatch = new();
+
+        private void FiltersCarouselHost_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _isFiltersHovered = true;
+            UpdateFilterFadeAndArrows();
+        }
+
+        private void FiltersCarouselHost_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+        {
+            _isFiltersHovered = false;
+            UpdateFilterFadeAndArrows();
+        }
+
+        private void FiltersScrollViewer_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
+        {
+            if (!_isFiltersAnimRunning && sender is System.Windows.Controls.ScrollViewer sv)
+                _filtersTargetOffset = sv.HorizontalOffset;
+
+            UpdateFilterFadeAndArrows();
+        }
+
+        private void FiltersStripPanel_ButtonClick(object sender, RoutedEventArgs e)
+        {
+            if (FiltersScrollViewer == null || FiltersStripPanel == null || FiltersScrollViewer.ScrollableWidth <= 0.5)
+                return;
+
+            if (e.Source is not FrameworkElement btn || btn.Parent != FiltersStripPanel)
+                return;
+
+            double left = btn.TranslatePoint(new System.Windows.Point(0, 0), FiltersStripPanel).X;
+            double right = left + btn.ActualWidth;
+            double viewLeft = _filtersTargetOffset;
+            double viewRight = viewLeft + FiltersScrollViewer.ViewportWidth;
+            const double safePad = 28.0;
+
+            if (left < viewLeft + safePad)
+                AnimateFiltersScrollTo(left - safePad);
+            else if (right > viewRight - safePad)
+                AnimateFiltersScrollTo(right - FiltersScrollViewer.ViewportWidth + safePad);
+        }
+
+        private void UpdateFilterFadeAndArrows()
+        {
+            if (FiltersScrollViewer == null || BtnFilterScrollLeft == null || BtnFilterScrollRight == null)
+                return;
+
+            double max = FiltersScrollViewer.ScrollableWidth;
+            double offset = FiltersScrollViewer.HorizontalOffset;
+            bool canScroll = max > 0.5;
+            bool showLeft = canScroll && offset > 1.0;
+            bool showRight = canScroll && offset < max - 1.0;
+
+            if (FiltersScrollViewer.OpacityMask is not System.Windows.Media.LinearGradientBrush mask ||
+                mask.IsFrozen || mask.GradientStops.Count < 4)
+            {
+                mask = new System.Windows.Media.LinearGradientBrush
+                {
+                    StartPoint = new System.Windows.Point(0, 0),
+                    EndPoint = new System.Windows.Point(1, 0)
+                };
+                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 0.0));
+                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 0.13));
+                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 0.87));
+                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 1.0));
+                FiltersScrollViewer.OpacityMask = mask;
+            }
+
+            double vw = Math.Max(1.0, FiltersScrollViewer.ViewportWidth);
+            double fadeFrac = Math.Clamp(30.0 / vw, 0.08, 0.22);
+            double leftFade = canScroll ? Math.Clamp(offset / 24.0, 0.0, 1.0) : 0.0;
+            double rightFade = canScroll ? Math.Clamp((max - offset) / 24.0, 0.0, 1.0) : 0.0;
+
+            mask.GradientStops[0].Color = System.Windows.Media.Color.FromArgb((byte)Math.Round((1.0 - leftFade) * 255.0), 0, 0, 0);
+            mask.GradientStops[1].Offset = fadeFrac;
+            mask.GradientStops[2].Offset = 1.0 - fadeFrac;
+            mask.GradientStops[3].Color = System.Windows.Media.Color.FromArgb((byte)Math.Round((1.0 - rightFade) * 255.0), 0, 0, 0);
+
+            double visibleOpacity = _isFiltersHovered ? 0.96 : 0.62;
+            AnimateArrowOpacity(BtnFilterScrollLeft, ref _leftArrowTargetOpacity, showLeft ? visibleOpacity : 0.0);
+            AnimateArrowOpacity(BtnFilterScrollRight, ref _rightArrowTargetOpacity, showRight ? visibleOpacity : 0.0);
+        }
+
+        private void AnimateArrowOpacity(System.Windows.Controls.Button btn, ref double lastTarget, double target)
+        {
+            btn.IsHitTestVisible = target > 0.05;
+            if (Math.Abs(lastTarget - target) < 0.001)
+                return;
+
+            lastTarget = target;
+
+            if (ChkReducedMotion?.IsChecked == true)
+            {
+                btn.BeginAnimation(UIElement.OpacityProperty, null);
+                btn.Opacity = target;
+                return;
+            }
+
+            var anim = new System.Windows.Media.Animation.DoubleAnimation
+            {
+                To = target,
+                Duration = TimeSpan.FromMilliseconds(target > btn.Opacity ? 180 : 140),
+                EasingFunction = new System.Windows.Media.Animation.CubicEase
+                {
+                    EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
+                }
+            };
+            btn.BeginAnimation(UIElement.OpacityProperty, anim);
+        }
+
+        private void FiltersScrollViewer_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
+        {
+            if (FiltersScrollViewer == null)
+                return;
+
+            double max = FiltersScrollViewer.ScrollableWidth;
+            if (max <= 0.5)
+                return;
+
+            double step = -(e.Delta / 120.0) * 92.0;
+            double next = _filtersTargetOffset + step;
+
+            if (ChkReducedMotion?.IsChecked != true)
+            {
+                if (next < 0)
+                    _filtersBounceOffset = Math.Clamp(_filtersBounceOffset + Math.Min(6.5, -next * 0.16), -9.0, 9.0);
+                else if (next > max)
+                    _filtersBounceOffset = Math.Clamp(_filtersBounceOffset - Math.Min(6.5, (next - max) * 0.16), -9.0, 9.0);
+            }
+
+            AnimateFiltersScrollTo(next);
+            e.Handled = true;
+        }
+
+        private void BtnFilterScrollLeft_Click(object sender, RoutedEventArgs e)
+        {
+            if (FiltersScrollViewer == null || FiltersScrollViewer.ScrollableWidth <= 0.5)
+                return;
+
+            double page = Math.Max(96.0, FiltersScrollViewer.ViewportWidth * 0.72);
+            AnimateFiltersScrollTo(_filtersTargetOffset - page);
+        }
+
+        private void BtnFilterScrollRight_Click(object sender, RoutedEventArgs e)
+        {
+            if (FiltersScrollViewer == null || FiltersScrollViewer.ScrollableWidth <= 0.5)
+                return;
+
+            double page = Math.Max(96.0, FiltersScrollViewer.ViewportWidth * 0.72);
+            AnimateFiltersScrollTo(_filtersTargetOffset + page);
+        }
+
+        private void AnimateFiltersScrollTo(double targetOffset)
+        {
+            if (FiltersScrollViewer == null)
+                return;
+
+            _filtersTargetOffset = Math.Clamp(targetOffset, 0, FiltersScrollViewer.ScrollableWidth);
+
+            if (ChkReducedMotion?.IsChecked == true)
+            {
+                FiltersScrollViewer.ScrollToHorizontalOffset(_filtersTargetOffset);
+                _filtersBounceOffset = 0;
+                ApplyFiltersBounceTransform();
+                return;
+            }
+
+            if (!_isFiltersAnimRunning)
+            {
+                _isFiltersAnimRunning = true;
+                _filtersAnimWatch.Restart();
+                _filtersLastFrameSec = 0;
+                System.Windows.Media.CompositionTarget.Rendering += OnFiltersRendering;
+            }
+        }
+
+        private void ApplyFiltersBounceTransform()
+        {
+            if (FiltersStripPanel?.RenderTransform is System.Windows.Media.TranslateTransform tt)
+                tt.X = _filtersBounceOffset;
+        }
+
+        private void OnFiltersRendering(object? sender, EventArgs e)
+        {
+            if (FiltersScrollViewer == null)
+            {
+                StopFiltersAnimation();
+                return;
+            }
+
+            double now = _filtersAnimWatch.Elapsed.TotalSeconds;
+            double dt = Math.Clamp(now - _filtersLastFrameSec, 0.001, 0.05);
+            _filtersLastFrameSec = now;
+
+            double current = FiltersScrollViewer.HorizontalOffset;
+            double diff = _filtersTargetOffset - current;
+            if (Math.Abs(diff) > 0.25)
+                FiltersScrollViewer.ScrollToHorizontalOffset(current + diff * (1.0 - Math.Exp(-12.5 * dt)));
+            else
+                FiltersScrollViewer.ScrollToHorizontalOffset(_filtersTargetOffset);
+
+            _filtersBounceOffset *= Math.Exp(-13.5 * dt);
+            ApplyFiltersBounceTransform();
+
+            if (Math.Abs(diff) <= 0.25 && Math.Abs(_filtersBounceOffset) <= 0.12)
+                StopFiltersAnimation();
+        }
+
+        private void StopFiltersAnimation()
+        {
+            if (FiltersScrollViewer != null)
+                FiltersScrollViewer.ScrollToHorizontalOffset(_filtersTargetOffset);
+
+            _filtersBounceOffset = 0;
+            ApplyFiltersBounceTransform();
+            _filtersAnimWatch.Stop();
+
+            if (_isFiltersAnimRunning)
+            {
+                System.Windows.Media.CompositionTarget.Rendering -= OnFiltersRendering;
+                _isFiltersAnimRunning = false;
+            }
+        }
+
+        private void BtnAuthorLink_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "https://github.com/Guy3489/achievement-launcher",
+                    UseShellExecute = true
+                });
+            }
+            catch (System.Exception ex)
+            {
+                MessageBox.Show(
+                    "Не удалось открыть ссылку в браузере:\n" + ex.Message,
+                    "Ошибка",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+        }
+
+        private bool _discussionsWebViewReady;
+        private bool _releaseVideoWebViewReady;
+        private bool _releaseVideoMessageHooked;
+        private uint _loadedVideoAppId;
+        private uint _activeVideoAppId;
+        private int _videoLoadGen;
+
+        private const string FallbackVideoHtml =
+            "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
+            "html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0f1115;color:#e6edf3;" +
+            "display:flex;align-items:center;justify-content:center;text-align:center;font:600 15px/1.4 \"Segoe UI\",sans-serif;user-select:none}" +
+            ".box{display:flex;flex-direction:column;align-items:center;gap:12px}" +
+            "button{background:#e11d48;color:#fff;border:0;border-radius:7px;padding:9px 18px;font:600 13px/1 \"Segoe UI\",sans-serif;cursor:pointer}" +
+            "button:hover{background:#be123c}" +
+            "</style></head><body><div class=\"box\"><div>Трейлер недоступен</div>" +
+            "<button type=\"button\" onclick=\"window.chrome?.webview?.postMessage('open_external')\">Открыть в браузере</button>" +
+            "</div></body></html>";
+
+        private async void MainAreaTab_Changed(object sender, RoutedEventArgs e)
+        {
+            if (AchievementsTabContent == null || DiscussionsTabContent == null)
+                return;
+
+            bool showDiscussions = TabDiscussions?.IsChecked == true;
+            bool showVideos = (FindName("TabVideos") as RadioButton)?.IsChecked == true;
+            bool showAchievements = !showDiscussions && !showVideos;
+
+            AchievementsTabContent.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
+            if (AchInlineToolbar != null)
+                AchInlineToolbar.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
+            if (AchievementsBottomBar != null)
+                AchievementsBottomBar.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
+
+            DiscussionsTabContent.Visibility = showDiscussions ? Visibility.Visible : Visibility.Collapsed;
+
+            if (FindName("VideosTabContent") is FrameworkElement videosPanel)
+                videosPanel.Visibility = showVideos ? Visibility.Visible : Visibility.Collapsed;
+
+            if (!showVideos)
+                StopReleaseVideoPlayback();
+
+            if (showDiscussions)
+                await OpenDiscussionsInsideAreaAsync();
+            else if (showVideos)
+                await OpenOfficialReleaseVideoInsideAreaAsync(forceReload: true);
+        }
+
+        private void StopReleaseVideoPlayback()
+        {
+            _videoLoadCts?.Cancel();
+            if (FindName("ReleaseVideoWebView") is Microsoft.Web.WebView2.Wpf.WebView2 videoView &&
+                _releaseVideoWebViewReady &&
+                videoView.CoreWebView2 != null)
+            {
+                try
+                {
+                    _ = videoView.ExecuteScriptAsync(
+                        "document.querySelectorAll('video').forEach(v => { v.pause(); });");
+                }
+                catch { }
+            }
+        }
+
+        private uint GetSelectedGameAppId()
+        {
+            if (_currentGame?.AppId > 0)
+                return _currentGame.AppId;
+            if (_lastSelectedAppId > 0)
+                return _lastSelectedAppId;
+
+            var selected = GamesList?.SelectedItem;
+            if (selected == null)
+                return 0;
+
+            if (selected is SteamGame sg)
+                return sg.AppId;
+
+            var prop = selected.GetType().GetProperty("AppId");
+            if (prop?.GetValue(selected) is uint u)
+                return u;
+            return 0;
+        }
+
+        private static string BuildReleaseVideoPlayerHtml(string videoUrl, string fallbackUrl = "")
+        {
+            string p = System.IO.Path.Combine(AppContext.BaseDirectory, "ReleaseVideoPlayer.html");
+            string tpl = File.Exists(p)
+                ? File.ReadAllText(p, Encoding.UTF8)
+                : "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
+                  "html,body{margin:0;width:100%;height:100%;background:#0f1115;color:#e6edf3;display:flex;align-items:center;justify-content:center;font:500 14px/1.4 \"Segoe UI\",sans-serif;overflow:hidden}" +
+                  "video{width:100%;height:100%;background:#0f1115;object-fit:contain}" +
+                  ".box{text-align:center;display:none;flex-direction:column;align-items:center;gap:12px}" +
+                  "button{background:#e11d48;color:#fff;border:0;border-radius:7px;padding:9px 18px;font:600 13px/1 \"Segoe UI\",sans-serif;cursor:pointer}" +
+                  "</style></head><body><video id=\"v\" controls autoplay muted playsinline preload=\"auto\"></video>" +
+                  "<div id=\"fb\" class=\"box\"><div>Трейлер недоступен</div><button type=\"button\" onclick=\"window.chrome?.webview?.postMessage('open_external')\">Открыть в браузере</button></div>" +
+                  "<script>const src=__VIDEO_URL_JSON__;const v=document.getElementById('v');const fb=document.getElementById('fb');" +
+                  "function showFb(){v.style.display='none';fb.style.display='flex';}" +
+                  "if(!src){showFb();}else{const t=setTimeout(showFb,6000);v.addEventListener('canplay',()=>clearTimeout(t),{once:true});" +
+                  "v.addEventListener('error',()=>{clearTimeout(t);showFb();},{once:true});v.src=src;v.load();}</script></body></html>";
+
+            if (!tpl.Contains("__VIDEO_URL_JSON__", StringComparison.Ordinal))
+                return FallbackVideoHtml;
+
+            return tpl
+                .Replace("__VIDEO_URL_JSON__", JsonSerializer.Serialize(videoUrl ?? ""))
+                .Replace("__FALLBACK_URL_JSON__", JsonSerializer.Serialize(fallbackUrl ?? ""));
+        }
+
+        private async Task EnsureReleaseVideoWebViewAsync(Microsoft.Web.WebView2.Wpf.WebView2 videoView)
+        {
+            if (!_releaseVideoWebViewReady)
+            {
+                var env = await CoreWebView2Environment.CreateAsync(
+                    null,
+                    null,
+                    new CoreWebView2EnvironmentOptions
+                    {
+                        AdditionalBrowserArguments = "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist"
+                    });
+                await videoView.EnsureCoreWebView2Async(env);
+                _releaseVideoWebViewReady = true;
+            }
+
+            if (!_releaseVideoMessageHooked && videoView.CoreWebView2 != null)
+            {
+                _releaseVideoMessageHooked = true;
+                videoView.CoreWebView2.WebMessageReceived += (_, args) =>
+                {
+                    try
+                    {
+                        string msg = args.TryGetWebMessageAsString();
+                        if (msg == "open_external")
+                        {
+                            uint id = _activeVideoAppId;
+                            if (id != 0)
+                            {
+                                string url = _settings.OpenLinksInSteam
+                                    ? $"steam://store/{id}"
+                                    : $"https://store.steampowered.com/app/{id}/";
+                                Dispatcher.BeginInvoke(() => OpenSteamOrWebUrl(url));
+                            }
+                        }
+                    }
+                    catch { }
+                };
+            }
+        }
+
+        enum TrailerSourceKind{DirectVideo,YouTubeEmbed,None} private sealed record CachedVideoInfo(string Title,TrailerSourceKind Kind,string[] Candidates,DateTimeOffset ExpiresAt);
+
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, CachedVideoInfo> _videoCache = new();
+        private readonly SemaphoreSlim _videoPrefetchGate = new(3, 3);
+        private CancellationTokenSource? _prefetchCts;
+
+        private void PrefetchReleaseVideos(IEnumerable<uint> appIds)
+        {
+            _prefetchCts?.Cancel();
+            _prefetchCts?.Dispose();
+            _prefetchCts = new CancellationTokenSource();
+            var ct = _prefetchCts.Token;
+
+            var targets = appIds
+                .Where(id => id != 0)
+                .Distinct()
+                .Take(6)
+                .ToArray();
+
+            _ = Task.Run(async () =>
+            {
+                foreach (uint appId in targets)
+                {
+                    if (ct.IsCancellationRequested) break;
+                    if (_videoCache.TryGetValue(appId, out var existing) && existing.ExpiresAt > DateTimeOffset.UtcNow)
+                        continue;
+
+                    await _videoPrefetchGate.WaitAsync(ct).ConfigureAwait(false);
+                    try
+                    {
+                        var info = await FetchVideoInfoAsync(appId, ct).ConfigureAwait(false);
+                        if (info != null)
+                            _videoCache[appId] = info;
+                    }
+                    catch { }
+                    finally
+                    {
+                        _videoPrefetchGate.Release();
+                    }
+                }
+            }, ct);
+        }
+
+        private async Task<CachedVideoInfo?> FetchVideoInfoAsync(uint appId, CancellationToken ct)
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            linked.CancelAfter(TimeSpan.FromSeconds(4));
+
+            string? movieName = null;
+            string? mp4Low = null, mp4Max = null, webmMax = null, hlsUrl = null;
+
+            foreach (string lang in new[] { "russian", "english" })
+            {
+                string url = $"https://store.steampowered.com/api/appdetails?appids={appId}&l={lang}";
+                string json = await _iconHttpClient.GetStringAsync(url, linked.Token).ConfigureAwait(false);
+                using var doc = JsonDocument.Parse(json);
+
+                if (!doc.RootElement.TryGetProperty(appId.ToString(), out var entry) ||
+                    !entry.TryGetProperty("success", out var ok) || !ok.GetBoolean() ||
+                    !entry.TryGetProperty("data", out var data) ||
+                    !data.TryGetProperty("movies", out var movies) || movies.GetArrayLength() == 0)
+                    continue;
+
+                var movie = movies[0];
+                if (movie.TryGetProperty("name", out var n)) movieName = n.GetString();
+                if (movie.TryGetProperty("mp4", out var mp4))
+                {
+                    if (mp4.TryGetProperty("480", out var l) && !string.IsNullOrWhiteSpace(l.GetString())) mp4Low = l.GetString();
+                    if (mp4.TryGetProperty("max", out var m) && !string.IsNullOrWhiteSpace(m.GetString())) mp4Max = m.GetString();
+                }
+                if (movie.TryGetProperty("webm", out var webm) && webm.TryGetProperty("max", out var w) && !string.IsNullOrWhiteSpace(w.GetString()))
+                    webmMax = w.GetString();
+                if (movie.TryGetProperty("hls_h264", out var hls) && hls.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(hls.GetString()))
+                    hlsUrl = hls.GetString();
+
+                var list = new[] { mp4Max, mp4Low, webmMax, hlsUrl }
+                    .Where(u => !string.IsNullOrWhiteSpace(u))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+
+                if (list.Length > 0)
+            return new CachedVideoInfo(movieName ?? $"AppID {appId}", TrailerSourceKind.DirectVideo, list!, DateTimeOffset.UtcNow.AddMinutes(30));
+            }
+
+            return null;
+        }
+
+        private async Task OpenOfficialReleaseVideoInsideAreaAsync(bool forceReload = false)
+        {
+            if (FindName("ReleaseVideoWebView") is not Microsoft.Web.WebView2.Wpf.WebView2 videoView)
+                return;
+
+            var titleBlock = FindName("VideoTitleText") as TextBlock;
+
+            uint appId = GetSelectedGameAppId();
+            if (appId == 0)
+                return;
+
+            if (!forceReload && _loadedVideoAppId == appId && _releaseVideoWebViewReady && videoView.CoreWebView2 != null)
+            {
+                try
+                {
+                    _ = videoView.ExecuteScriptAsync(
+                        "document.querySelectorAll('video').forEach(v => { v.play().catch(() => {}); });");
+                }
+                catch { }
+                return;
+            }
+
+            _videoLoadCts?.Cancel();
+            _videoLoadCts?.Dispose();
+            _videoLoadCts = new CancellationTokenSource();
+            var ct = _videoLoadCts.Token;
+            int loadGen = Interlocked.Increment(ref _videoLoadGen);
+            _activeVideoAppId = appId;
+
+            try
+            {
+                await EnsureReleaseVideoWebViewAsync(videoView);
+
+                string? videoUrl = null;
+                string? movieName = null;
+
+                if (_videoCache.TryGetValue(appId, out var cached) &&
+                    cached.ExpiresAt > DateTimeOffset.UtcNow &&
+                    cached.Candidates.Length > 0)
+                {
+                    videoUrl = cached.Candidates[0];
+                    movieName = cached.Title;
+                }
+                else
+                {
+                    var fetched = await FetchVideoInfoAsync(appId, ct);
+                    if (fetched != null && fetched.Candidates.Length > 0)
+                    {
+                        _videoCache[appId] = fetched;
+                        videoUrl = fetched.Candidates[0];
+                        movieName = fetched.Title;
+                    }
+                }
+
+                if (ct.IsCancellationRequested || loadGen != _videoLoadGen || _activeVideoAppId != appId)
+                    return;
+
+                _loadedVideoAppId = appId;
+
+                if (string.IsNullOrWhiteSpace(videoUrl))
+                {
+                    videoView.NavigateToString(FallbackVideoHtml);
+                    return;
+                }
+
+                if (titleBlock != null && !string.IsNullOrWhiteSpace(movieName))
+                    titleBlock.Text = "Официальный трейлер";
+
+                string html = BuildReleaseVideoPlayerHtml(videoUrl);
+                videoView.NavigateToString(html);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (loadGen == _videoLoadGen && _activeVideoAppId == appId)
+                    videoView.NavigateToString(FallbackVideoHtml);
+            }
+        }
+
+        private readonly SemaphoreSlim _webViewInitLock = new(1, 1);
+private CoreWebView2Environment? _sharedWebViewEnv;
+
+private async Task<CoreWebView2Environment> GetSharedWebViewEnvAsync()
+{
+    if (_sharedWebViewEnv != null)
+        return _sharedWebViewEnv;
+
+    string userDataDir = System.IO.Path.Combine(AppDataDir, "webview2");
+    Directory.CreateDirectory(userDataDir);
+
+    _sharedWebViewEnv = await CoreWebView2Environment.CreateAsync(
+        browserExecutableFolder: null,
+        userDataFolder: userDataDir,
+        options: new CoreWebView2EnvironmentOptions
+        {
+            AdditionalBrowserArguments = "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist"
+        });
+
+    return _sharedWebViewEnv;
+}
+
+private async Task OpenDiscussionsInsideAreaAsync()
+        {
+            uint appId = GetSelectedGameAppId();
+            if (appId == 0)
+                return;
+
+            string url = $"https://steamcommunity.com/app/{appId}/discussions/";
+
+            await _webViewInitLock.WaitAsync();
+            try
+            {
+                if (!_discussionsWebViewReady)
+                {
+                    var env = await GetSharedWebViewEnvAsync();
+                    await DiscussionsWebView.EnsureCoreWebView2Async(env);
+                    _discussionsWebViewReady = true;
+                }
+
+                if (DiscussionsWebView.CoreWebView2 != null &&
+                    DiscussionsWebView.Source?.AbsoluteUri != url)
+                {
+                    DiscussionsWebView.Source = new Uri(url);
+                }
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                _discussionsWebViewReady = false;
+                ShowToast("Встроенные обсуждения недоступны, открываю в браузере", isError: true);
+                OpenSteamOrWebUrl(_settings.OpenLinksInSteam ? $"steam://openurl/{url}" : url);
+            }
+            finally
+            {
+                _webViewInitLock.Release();
+            }
+        }
+        private void MainWindow_StateChanged(object? sender, EventArgs e)
+        {
+            if (!_settings.AllowFullscreen && WindowState == WindowState.Maximized)
+            {
+                WindowState = WindowState.Normal;
+                return;
+            }
+            UpdateFullscreenScaling();
+        }
+
+        private CustomPopupPlacement[] ActionsMenu_CustomPopupPlacement(
+            Size popupSize, Size targetSize, Point offset)
+        {
+            double x = targetSize.Width - popupSize.Width;
+            double yBelow = targetSize.Height + 4;
+            double yAbove = -popupSize.Height - 4;
+            return new[]
+            {
+                new CustomPopupPlacement(new Point(x, yBelow), PopupPrimaryAxis.Horizontal),
+                new CustomPopupPlacement(new Point(x, yAbove), PopupPrimaryAxis.Horizontal)
+            };
+        }
+
+        private void BtnOpenDiscussions_Click(object sender, RoutedEventArgs e)
+        { if (TabDiscussions != null) { TabDiscussions.IsChecked = true; } _ = OpenDiscussionsInsideAreaAsync(); }
 
         private bool MatchesAchievementFilter(AchievementItem item)
         {
@@ -1086,7 +1836,11 @@ namespace AchievementLauncher
                 connectItem.IsEnabled = hasGame;
                 connectItem.IsCheckable = true;
                 connectItem.IsChecked = isConnected;
-                connectItem.Header = _isConnectingSteam ? "Отменить подключение" : (isConnected ? "✓ Подключено к игре" : "Подключиться к игре");
+                connectItem.Header = _isConnectingSteam
+                    ? "Отменить подключение"
+                    : (isConnected
+                        ? "✓ Подключено к игре (закрытие через Steam вызовет вылет)"
+                        : "Подключиться к игре (закрытие через Steam вызовет вылет)");
             }
             if (FindName("MenuLaunchManual") is MenuItem launchItem) { launchItem.IsEnabled = canLaunch; launchItem.Header = launchLabel; }
             if (FindName("BtnDiscussionsTop") is Button discussionsBtn) discussionsBtn.IsEnabled = hasGame;
@@ -1133,6 +1887,484 @@ namespace AchievementLauncher
             _steamCallbackTimer?.Stop();
         }
 
+        private static string? ResolveGameInstallDirectory(uint appId)
+        {
+            if (appId == 0)
+                return null;
+
+            string? manifestPath = TryResolveInstallDirectoryFromAllSteamLibraries(appId);
+            if (!string.IsNullOrWhiteSpace(manifestPath) && Directory.Exists(manifestPath))
+                return System.IO.Path.GetFullPath(manifestPath);
+
+            if (!SteamClient.IsValid)
+                return null;
+
+            try
+            {
+                const System.Reflection.BindingFlags flags =
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
+
+                var appInstallMethod = typeof(SteamApps).GetMethods(flags)
+                    .FirstOrDefault(m =>
+                        m.Name == "AppInstallDir" &&
+                        m.GetParameters().Length == 1);
+
+                if (appInstallMethod == null)
+                    return null;
+
+                Type appIdParameterType = appInstallMethod.GetParameters()[0].ParameterType;
+                object? appIdArgument = CreateSteamAppIdArgumentForDirectoryLookup(appIdParameterType, appId);
+                if (appIdArgument == null)
+                    return null;
+
+                var isInstalledMethod = typeof(SteamApps).GetMethods(flags)
+                    .FirstOrDefault(m =>
+                        m.Name == "IsAppInstalled" &&
+                        m.GetParameters().Length == 1 &&
+                        m.GetParameters()[0].ParameterType == appIdParameterType);
+
+                if (isInstalledMethod == null)
+                    return null;
+
+                object? installedResult = isInstalledMethod.Invoke(null, new[] { appIdArgument });
+                if (installedResult is not bool isInstalled || !isInstalled)
+                    return null;
+
+                string? apiPath = appInstallMethod.Invoke(null, new[] { appIdArgument }) as string;
+                if (string.IsNullOrWhiteSpace(apiPath) || !Directory.Exists(apiPath))
+                    return null;
+
+                return System.IO.Path.GetFullPath(apiPath);
+            }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                return null;
+            }
+        }
+
+        private static object? CreateSteamAppIdArgumentForDirectoryLookup(Type targetType, uint appId)
+        {
+            if (targetType == typeof(uint))
+                return appId;
+
+            if (targetType == typeof(int))
+                return appId <= int.MaxValue ? (object)(int)appId : null;
+
+            const System.Reflection.BindingFlags flags =
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static;
+
+            try
+            {
+                var uintConstructor = targetType.GetConstructor(new[] { typeof(uint) });
+                if (uintConstructor != null)
+                    return uintConstructor.Invoke(new object[] { appId });
+            }
+            catch { }
+
+            foreach (var conversion in targetType.GetMethods(flags).Where(m =>
+                         (m.Name == "op_Implicit" || m.Name == "op_Explicit") &&
+                         m.ReturnType == targetType &&
+                         m.GetParameters().Length == 1))
+            {
+                Type sourceType = conversion.GetParameters()[0].ParameterType;
+                object? sourceValue = null;
+
+                if (sourceType == typeof(uint))
+                    sourceValue = appId;
+                else if (sourceType == typeof(int) && appId <= int.MaxValue)
+                    sourceValue = (int)appId;
+                else if (sourceType == typeof(long))
+                    sourceValue = (long)appId;
+                else if (sourceType == typeof(ulong))
+                    sourceValue = (ulong)appId;
+
+                if (sourceValue != null)
+                {
+                    try
+                    {
+                        return conversion.Invoke(null, new[] { sourceValue });
+                    }
+                    catch { }
+                }
+            }
+
+            try
+            {
+                if (!targetType.IsValueType)
+                    return null;
+
+                object boxed = Activator.CreateInstance(targetType)!;
+                var valueProperty = targetType.GetProperty("Value");
+                if (valueProperty?.CanWrite == true)
+                {
+                    Type valueType = Nullable.GetUnderlyingType(valueProperty.PropertyType) ?? valueProperty.PropertyType;
+                    object converted = Convert.ChangeType(appId, valueType);
+                    valueProperty.SetValue(boxed, converted);
+                    return boxed;
+                }
+
+                var valueField = targetType.GetField("Value");
+                if (valueField != null && !valueField.IsInitOnly)
+                {
+                    object converted = Convert.ChangeType(appId, valueField.FieldType);
+                    valueField.SetValue(boxed, converted);
+                    return boxed;
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private static string? TryResolveInstallDirectoryFromAllSteamLibraries(uint appId)
+        {
+            try
+            {
+                var steamRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                void AddSteamRoot(string? candidate)
+                {
+                    if (string.IsNullOrWhiteSpace(candidate))
+                        return;
+
+                    try
+                    {
+                        string full = System.IO.Path.GetFullPath(candidate.Trim().Trim('"'));
+                        if (System.IO.Path.GetFileName(full).Equals("steamapps", StringComparison.OrdinalIgnoreCase))
+                            full = Directory.GetParent(full)?.FullName ?? full;
+
+                        if (Directory.Exists(full))
+                            steamRoots.Add(full);
+                    }
+                    catch { }
+                }
+
+                try { AddSteamRoot(SteamGameLoader.GetSteamPath()); }
+                catch { }
+
+                foreach (var view in new[]
+                         {
+                     Microsoft.Win32.RegistryView.Registry64,
+                     Microsoft.Win32.RegistryView.Registry32
+                 })
+                {
+                    try
+                    {
+                        using var baseKey = Microsoft.Win32.RegistryKey.OpenBaseKey(
+                            Microsoft.Win32.RegistryHive.CurrentUser, view);
+                        using var steamKey = baseKey.OpenSubKey(@"Software\Valve\Steam");
+
+                        AddSteamRoot(steamKey?.GetValue("SteamPath")?.ToString());
+                        AddSteamRoot(steamKey?.GetValue("InstallPath")?.ToString());
+                    }
+                    catch { }
+                }
+
+                try
+                {
+                    foreach (var process in System.Diagnostics.Process.GetProcessesByName("steam"))
+                    {
+                        using (process)
+                        {
+                            try
+                            {
+                                string? exePath = process.MainModule?.FileName;
+                                if (!string.IsNullOrWhiteSpace(exePath))
+                                    AddSteamRoot(System.IO.Path.GetDirectoryName(exePath));
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+
+                AddSteamRoot(System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Steam"));
+                AddSteamRoot(System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Steam"));
+
+                var steamAppsDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (string steamRoot in steamRoots)
+                {
+                    string mainSteamApps = System.IO.Path.GetFullPath(System.IO.Path.Combine(steamRoot, "steamapps"));
+                    if (Directory.Exists(mainSteamApps))
+                        steamAppsDirectories.Add(mainSteamApps);
+
+                    string libraryFoldersFile = System.IO.Path.Combine(mainSteamApps, "libraryfolders.vdf");
+                    if (!File.Exists(libraryFoldersFile))
+                        continue;
+
+                    try
+                    {
+                        string vdf = File.ReadAllText(libraryFoldersFile);
+                        foreach (System.Text.RegularExpressions.Match match in
+                                 System.Text.RegularExpressions.Regex.Matches(
+                                     vdf, @"""path""\s+""([^""]+)"""))
+                        {
+                            string libraryRoot = match.Groups[1].Value.Replace(@"\\", @"\");
+                            string steamApps = System.IO.Path.GetFullPath(System.IO.Path.Combine(libraryRoot, "steamapps"));
+                            if (Directory.Exists(steamApps))
+                                steamAppsDirectories.Add(steamApps);
+                        }
+                    }
+                    catch (Exception ex) { LogCrash(ex); }
+                }
+
+                foreach (string steamApps in steamAppsDirectories)
+                {
+                    string manifestPath = System.IO.Path.Combine(steamApps, $"appmanifest_{appId}.acf");
+                    if (!File.Exists(manifestPath))
+                        continue;
+
+                    try
+                    {
+                        string manifest = File.ReadAllText(manifestPath);
+                        var installDirMatch = System.Text.RegularExpressions.Regex.Match(
+                            manifest,
+                            @"""installdir""\s+""([^""]+)""",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+                        if (!installDirMatch.Success)
+                            continue;
+
+                        string installDirectory = System.IO.Path.GetFullPath(System.IO.Path.Combine(
+                            steamApps, "common", installDirMatch.Groups[1].Value));
+
+                        if (Directory.Exists(installDirectory))
+                            return installDirectory;
+                    }
+                    catch (Exception ex) { LogCrash(ex); }
+                }
+            }
+            catch (Exception ex) { LogCrash(ex); }
+
+            return null;
+        }
+
+        private static bool IsNonGameHelperProcess(string processName)
+        {
+            string name = (processName ?? string.Empty).Trim();
+            return name.Equals("CrashReportClient", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("UnityCrashHandler", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("steamwebhelper", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("EOSOverlayRenderer", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("EasyAntiCheat", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("BEService", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("BattleEye", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("unins000", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static List<int> GetGameProcessIds(string installDirectory)
+        {
+            var result = new List<int>();
+            try
+            {
+                string prefix = System.IO.Path.GetFullPath(installDirectory).TrimEnd(
+                    System.IO.Path.DirectorySeparatorChar,
+                    System.IO.Path.AltDirectorySeparatorChar)
+                    + System.IO.Path.DirectorySeparatorChar;
+
+                foreach (Process process in Process.GetProcesses())
+                {
+                    try
+                    {
+                        if (IsNonGameHelperProcess(process.ProcessName))
+                            continue;
+
+                        string? executable = process.MainModule?.FileName;
+                        if (string.IsNullOrWhiteSpace(executable))
+                            continue;
+
+                        string fullPath = System.IO.Path.GetFullPath(executable);
+                        if (fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            result.Add(process.Id);
+                    }
+                    catch { }
+                    finally { process.Dispose(); }
+                }
+            }
+            catch { }
+            return result;
+        }
+
+        private async void StartGameProcessMonitor(uint appId)
+        {
+            string? installDirectory = ResolveGameInstallDirectory(appId);
+            if (string.IsNullOrWhiteSpace(installDirectory) || !Directory.Exists(installDirectory))
+            {
+                _gameProcessMonitorTimer?.Stop();
+                _monitoredGameAppId = 0;
+                _monitoredGameInstallDirectory = null;
+                _gameProcessWasSeen = false;
+                if (_currentGame?.AppId == appId && StatusText != null)
+                    StatusText.Text = "Не удалось определить каталог игры. Автоотслеживание недоступно; отключение кнопкой всё равно работает.";
+                return;
+            }
+
+            _monitoredGameAppId = appId;
+            _monitoredGameInstallDirectory = installDirectory;
+
+            List<int> processIds;
+            try { processIds = await Task.Run(() => GetGameProcessIds(installDirectory)); }
+            catch (Exception ex) { LogCrash(ex); processIds = new List<int>(); }
+
+            if (_monitoredGameAppId != appId || _connectedAppId != appId || !SteamClient.IsValid)
+                return;
+
+            _gameProcessWasSeen = processIds.Count > 0;
+            if (_currentGame?.AppId == appId)
+                _currentGame.IsRunning = _gameProcessWasSeen;
+
+            if (_gameProcessMonitorTimer == null)
+            {
+                _gameProcessMonitorTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+                {
+                    Interval = TimeSpan.FromSeconds(5)
+                };
+                _gameProcessMonitorTimer.Tick += async (_, _) => await CheckGameProcessAsync();
+            }
+
+            _gameProcessMonitorTimer.Start();
+        }
+
+        private async Task CheckGameProcessAsync()
+        {
+            if (_isCheckingGameProcesses)
+                return;
+
+            _isCheckingGameProcesses = true;
+            try
+            {
+                uint appId = _monitoredGameAppId;
+                string? directory = _monitoredGameInstallDirectory;
+
+                if (appId == 0 || string.IsNullOrWhiteSpace(directory))
+                    return;
+
+                if (_connectedAppId != appId)
+                {
+                    _gameProcessMonitorTimer?.Stop();
+                    return;
+                }
+
+                if (!SteamClient.IsValid)
+                {
+                    _gameProcessMonitorTimer?.Stop();
+                    _autoSaveTimer?.Stop();
+                    _autoSaveAppId = 0;
+                    _monitoredGameAppId = 0;
+                    _monitoredGameInstallDirectory = null;
+                    _gameProcessWasSeen = false;
+                    if (_currentGame?.AppId == appId) _currentGame.IsRunning = false;
+                    _connectedAppId = 0;
+                    UpdateConnectionButtonsState();
+                    if (_currentGame?.AppId == appId && StatusText != null)
+                        StatusText.Text = "Соединение со Steam завершено.";
+                    return;
+                }
+
+                List<int> processes;
+                try { processes = await Task.Run(() => GetGameProcessIds(directory)); }
+                catch (Exception ex) { LogCrash(ex); return; }
+
+                if (_monitoredGameAppId != appId || _connectedAppId != appId || !SteamClient.IsValid)
+                    return;
+
+                bool running = processes.Count > 0;
+                if (_currentGame?.AppId == appId) _currentGame.IsRunning = running;
+
+                if (running) { _gameProcessWasSeen = true; return; }
+                if (!_gameProcessWasSeen) return;
+
+                _gameProcessMonitorTimer?.Stop();
+                _autoSaveTimer?.Stop();
+                _autoSaveAppId = 0;
+                _monitoredGameAppId = 0;
+                _monitoredGameInstallDirectory = null;
+                _gameProcessWasSeen = false;
+                if (_currentGame?.AppId == appId) _currentGame.IsRunning = false;
+                UpdateConnectionButtonsState();
+
+                if (_currentGame?.AppId == appId && StatusText != null)
+                {
+                    StatusText.Text =
+                        "Игра закрыта. Лаунчер работает. " +
+                        "Steamworks остаётся подключённым — отключите его кнопкой.";
+                }
+            }
+            catch (Exception ex) { LogCrash(ex); }
+            finally { _isCheckingGameProcesses = false; }
+        }
+
+        private static async Task WaitForProcessExitSafelyAsync(Process process)
+        {
+            try { await process.WaitForExitAsync(); }
+            catch { }
+        }
+
+        private async Task CloseGameAndDisconnectAsync(uint appId, string gameName)
+        {
+            if (!SteamClient.IsValid || _connectedAppId != appId)
+                return;
+
+            _gameProcessMonitorTimer?.Stop();
+            string? directory = ResolveGameInstallDirectory(appId);
+            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            {
+                await DisconnectFromGameAsync("Каталог игры не найден: Steamworks отключён. Саму игру закрой через Steam или внутри игры.");
+                return;
+            }
+
+            List<int> processIds = await Task.Run(() => GetGameProcessIds(directory));
+            if (processIds.Count == 0)
+            {
+                await DisconnectFromGameAsync("Процесс игры не обнаружен: Steamworks отключён. Проверь, закрыта ли сама игра.");
+                return;
+            }
+
+            var trackedProcesses = new List<Process>();
+            bool closeRequested = false;
+            foreach (int processId in processIds)
+            {
+                try
+                {
+                    var process = Process.GetProcessById(processId);
+                    if (process.HasExited) { process.Dispose(); continue; }
+                    trackedProcesses.Add(process);
+                    closeRequested |= process.CloseMainWindow();
+                }
+                catch (Exception ex) { LogCrash(ex); }
+            }
+
+            try
+            {
+                Task allExitTasks = Task.WhenAll(trackedProcesses.Select(WaitForProcessExitSafelyAsync));
+                await Task.WhenAny(allExitTasks, Task.Delay(TimeSpan.FromSeconds(15)));
+
+                bool stillRunning = trackedProcesses.Any(process =>
+                {
+                    try { return !process.HasExited; }
+                    catch { return false; }
+                });
+
+                if (_currentGame?.AppId == appId) _currentGame.IsRunning = stillRunning;
+
+                string status = !stillRunning
+                    ? $"Игра «{gameName}» закрыта. Steamworks отключён."
+                    : closeRequested
+                        ? $"Запрос на закрытие «{gameName}» отправлен, но игра ещё работает. Steamworks отключён; закрой игру вручную, если она осталась открыта."
+                        : $"Не удалось отправить запрос на закрытие «{gameName}». Steamworks отключён; закрой игру через Steam или внутри игры.";
+
+                await DisconnectFromGameAsync(status);
+            }
+            finally
+            {
+                foreach (var process in trackedProcesses) process.Dispose();
+            }
+        }
+
         private async Task DisconnectFromGameAsync(string? reasonStatus = null, bool showToast = true)
         {
             _autoSaveTimer?.Stop();
@@ -1141,49 +2373,56 @@ namespace AchievementLauncher
             bool lockAcquired = false;
             try
             {
-                lockAcquired = await _steamLock.WaitAsync(TimeSpan.FromMilliseconds(500));
+                lockAcquired = await _steamLock.WaitAsync(TimeSpan.FromSeconds(3));
                 if (!lockAcquired)
                 {
-                    if (StatusText != null) StatusText.Text = "Steam сейчас выполняет другое действие. Повторите отключение через секунду.";
+                    if (StatusText != null)
+                        StatusText.Text = "Steam занят другим действием. Соединение пока не отключено — нажми кнопку ещё раз.";
+                    if (_connectedAppId != 0 && SteamClient.IsValid)
+                        _gameProcessMonitorTimer?.Start();
                     return;
                 }
 
-                if (lockAcquired)
-                {
-                    StopSteamCallbackPump();
-                    var shutdownTask = Task.Run(() =>
-                    {
-                        try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
-                        catch (Exception ex) { LogCrash(ex); }
-                        finally
-                        {
-                            Environment.SetEnvironmentVariable("SteamAppId", null);
-                            Environment.SetEnvironmentVariable("SteamGameId", null);
-                        }
-                    });
+                _gameProcessMonitorTimer?.Stop();
+                _monitoredGameAppId = 0;
+                _monitoredGameInstallDirectory = null;
+                _gameProcessWasSeen = false;
 
-                    if (await Task.WhenAny(shutdownTask, Task.Delay(700)) != shutdownTask)
+                StopSteamCallbackPump();
+
+                Exception? shutdownError = null;
+                await Task.Run(() =>
+                {
+                    try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
+                    catch (Exception ex) { shutdownError = ex; LogCrash(ex); }
+                    finally
                     {
-                        lockAcquired = false;
-                        _ = shutdownTask.ContinueWith(
-                            _ => _steamLock.Release(),
-                            CancellationToken.None,
-                            TaskContinuationOptions.ExecuteSynchronously,
-                            TaskScheduler.Default);
+                        Environment.SetEnvironmentVariable("SteamAppId", null);
+                        Environment.SetEnvironmentVariable("SteamGameId", null);
                     }
+                });
+
+                if (shutdownError != null && SteamClient.IsValid)
+                {
+                    _gameProcessMonitorTimer?.Start();
+                    if (StatusText != null)
+                        StatusText.Text = "Steamworks не удалось отключить. Соединение остаётся активным; попробуй ещё раз.";
+                    UpdateConnectionButtonsState();
+                    return;
                 }
 
                 _connectedAppId = 0;
             }
             finally
             {
-                if (lockAcquired)
-                    _steamLock.Release();
+                if (lockAcquired) _steamLock.Release();
             }
 
             UpdateConnectionButtonsState();
-            if (!string.IsNullOrWhiteSpace(reasonStatus) && StatusText != null) StatusText.Text = reasonStatus;
-            if (showToast) ShowToast("Сессия SteamClient закрыта");
+            if (!string.IsNullOrWhiteSpace(reasonStatus) && StatusText != null)
+                StatusText.Text = reasonStatus;
+            if (showToast)
+                ShowToast("Сессия SteamClient закрыта");
         }
 
         private async void BtnConnectGame_Click(object sender, RoutedEventArgs e)
@@ -1203,16 +2442,15 @@ namespace AchievementLauncher
             }
 
             uint appId = _currentGame.AppId;
+
             if (SteamClient.IsValid && _connectedAppId == appId)
             {
-                await DisconnectFromGameAsync($"Отключено от «{_currentGame.Name}».");
+                await CloseGameAndDisconnectAsync(appId, _currentGame.Name);
                 return;
             }
 
             await LoadAchievementsAsync(appId);
         }
-
-        private void MainWindow_StateChanged(object? sender, EventArgs e) => UpdateFullscreenScaling();
 
         private void MainWindow_SizeChanged(object? sender, SizeChangedEventArgs e)
         {
@@ -1467,6 +2705,8 @@ namespace AchievementLauncher
 
         private void SyncSettingsCheckboxes()
         {
+            if (FindName("ChkAllowFullscreen") is CheckBox allowFullscreenChk)
+                allowFullscreenChk.IsChecked = _settings.AllowFullscreen;
             if (FindName("ChkOpenLinksInSteam") is CheckBox openInSteamChk)
                 openInSteamChk.IsChecked = _settings.OpenLinksInSteam;
             if (FindName("ChkPinAchievementsToTop") is CheckBox pinToTopChk)
@@ -1550,7 +2790,11 @@ namespace AchievementLauncher
                 if (loaded == null && File.Exists(LegacySettingsPath))
                 {
                     loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LegacySettingsPath));
-                    if (loaded != null) PrivacyStorageService.SaveProtectedJson(ProtectedSettingsPath, loaded);
+                    if (loaded != null)
+                    {
+                        PrivacyStorageService.SaveProtectedJson(ProtectedSettingsPath, loaded);
+                        try { File.Delete(LegacySettingsPath); } catch { }
+                    }
                 }
                 if (loaded != null)
                 {
@@ -1579,6 +2823,7 @@ namespace AchievementLauncher
 
         private void ApplySettingsVisuals()
         {
+            ApplyWindowMaximizePolicy();
             OnPropertyChanged(nameof(ShowAppIds));
             OnPropertyChanged(nameof(ShowAchievementDescriptions));
             if (GamesList == null) return;
@@ -1607,6 +2852,8 @@ namespace AchievementLauncher
             _settings.ReducedMotion = ChkReducedMotion?.IsChecked == true;
             _settings.ConfirmBulkActions = ChkConfirmBulkActions?.IsChecked == true;
             _settings.RestoreLastGame = ChkRestoreLastGame?.IsChecked == true;
+            if (FindName("ChkAllowFullscreen") is CheckBox allowFullscreenChk)
+                _settings.AllowFullscreen = allowFullscreenChk.IsChecked == true;
             if (FindName("ChkDisconnectOnGameChange") is CheckBox disconnectChk) _settings.DisconnectOnGameChange = disconnectChk.IsChecked == true;
 
             ApplySettingsVisuals();
@@ -1697,17 +2944,13 @@ namespace AchievementLauncher
 
         private async void BtnInstallUpdate_Click(object sender, RoutedEventArgs e)
         {
-            if (_pendingUpdateInfo == null || _isDownloadingUpdate) return;
-
-            _updateCts?.Cancel();
-            _updateCts?.Dispose();
-            _updateCts = new CancellationTokenSource();
-            var ct = _updateCts.Token;
-
-            string downloadUrl = _pendingUpdateInfo.DownloadUrl;
-            string assetName = _pendingUpdateInfo.AssetName;
-            string latestVersion = _pendingUpdateInfo.LatestVersion;
-
+            var pending = _pendingUpdateInfo;
+            if (pending == null || _isDownloadingUpdate) return;
+            string downloadUrl = Convert.ToString((object?)pending.DownloadUrl) ?? string.Empty;
+            string assetName = Convert.ToString(pending.AssetName) ?? "";
+            string latestVersion = Convert.ToString(pending.LatestVersion) ?? "";
+            if (string.IsNullOrWhiteSpace(downloadUrl)) return;
+            _updateCts?.Cancel(); _updateCts?.Dispose(); _updateCts = new CancellationTokenSource(); var ct = _updateCts.Token;
             _isDownloadingUpdate = true;
             if (UpdateProgressPanel != null) UpdateProgressPanel.Visibility = Visibility.Visible;
             if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = $"Загружаю версию {latestVersion}...";
@@ -1715,47 +2958,18 @@ namespace AchievementLauncher
             if (BtnUpdateLater != null) BtnUpdateLater.Content = "Отменить";
             if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = false;
             if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Отменить"; BtnCheckUpdates.IsEnabled = true; }
-
             try
             {
-                var progress = new Progress<int>(pct =>
-                {
-                    if (UpdateProgressBar != null) UpdateProgressBar.Value = pct;
-                    if (UpdateProgressPercentText != null) UpdateProgressPercentText.Text = $"{pct}%";
-                    if (UpdateStatusText != null) UpdateStatusText.Text = $"Скачивание {latestVersion}: {pct}%";
-                });
-
+                var progress = new Progress<int>(pct => { if (UpdateProgressBar != null) UpdateProgressBar.Value = pct; if (UpdateProgressPercentText != null) UpdateProgressPercentText.Text = $"{pct}%"; if (UpdateStatusText != null) UpdateStatusText.Text = $"Скачивание {latestVersion}: {pct}%"; });
                 string installerPath = await _updateService.DownloadInstallerAsync(downloadUrl, assetName, progress, ct);
-
                 if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Запуск установщика...";
                 if (UpdateStatusText != null) UpdateStatusText.Text = "Запуск установщика...";
                 ShowToast("Запускаю установщик обновления...");
                 GitHubUpdateService.LaunchInstallerAndExit(installerPath);
             }
-            catch (OperationCanceledException)
-            {
-                if (UpdateStatusText != null) UpdateStatusText.Text = "Загрузка отменена";
-                ShowToast("Загрузка обновления отменена");
-                ResetUpdateModalState();
-            }
-            catch (Exception ex)
-            {
-                LogCrash(ex);
-                if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}";
-                ShowToast($"Ошибка загрузки: {ex.Message}", isError: true);
-                ResetUpdateModalState();
-            }
-            finally
-            {
-                _isDownloadingUpdate = false;
-                if (BtnCheckUpdates != null)
-                {
-                    BtnCheckUpdates.Content = "Проверить";
-                    BtnCheckUpdates.IsEnabled = true;
-                }
-                _updateCts?.Dispose();
-                _updateCts = null;
-            }
+            catch (OperationCanceledException) { if (UpdateStatusText != null) UpdateStatusText.Text = "Загрузка отменена"; ShowToast("Загрузка обновления отменена"); ResetUpdateModalState(); }
+            catch (Exception ex) { LogCrash(ex); if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}"; ShowToast($"Ошибка загрузки: {ex.Message}", isError: true); ResetUpdateModalState(); }
+            finally { _isDownloadingUpdate = false; if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Проверить"; BtnCheckUpdates.IsEnabled = true; } _updateCts?.Dispose(); _updateCts = null; }
         }
 
         private void BtnCloseUpdateModal_Click(object sender, RoutedEventArgs e)
@@ -1840,8 +3054,10 @@ namespace AchievementLauncher
             _ = PrioritizeVisibleIconsAsync(_lastSelectedAppId, _iconCts?.Token ?? CancellationToken.None);
         }
 
-        private static List<SteamGame> NormalizeGamesList(IEnumerable<SteamGame> games) =>
-            games.Where(g => g != null && g.AppId > 0 && g.IsValidGame && !string.IsNullOrWhiteSpace(g.Name))
+        private static List<SteamGame> NormalizeGamesList(IEnumerable<SteamGame> games)
+        {
+            var normalized = games
+                .Where(g => g != null && g.AppId > 0 && g.IsValidGame && !string.IsNullOrWhiteSpace(g.Name))
                 .GroupBy(g => g.AppId)
                 .Select(grp =>
                 {
@@ -1852,11 +3068,30 @@ namespace AchievementLauncher
                         chosen.OwnerSteamId = grp.Select(x => x.OwnerSteamId).FirstOrDefault(x => !string.IsNullOrWhiteSpace(x)) ?? string.Empty;
                     return chosen;
                 })
-                .OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
+
+            foreach (var game in normalized)
+            {
+                if (IsPlaceholderGameName(game.Name, game.AppId))
+                    game.Name = $"Игра (AppID {game.AppId})";
+            }
+
+            return normalized;
+        }
+
+        private string BuildLibrarySummaryText()
+        {
+            int found = _allGames.Count;
+            int installed = _allGames.Count(g => g.IsInstalled && !g.IsDemo);
+            int demos = _allGames.Count(g => g.IsDemo);
+            return $"Найдено: {found}\nУстановлено: {installed} · Демо: {demos}";
+        }
 
         private async void LoadGames()
         {
+            if (LibraryStatusText != null)
+                LibraryStatusText.Text = "Поиск игр Steam…";
+
             List<SteamGame> rawGames;
             try
             {
@@ -1864,12 +3099,18 @@ namespace AchievementLauncher
                 _allGames = NormalizeGamesList(rawGames);
                 _isGamesLoaded = true;
                 ApplyGamesFilter();
-                if (StatusText != null)
-                    StatusText.Text = _allGames.Count > 0
-                        ? $"Локально найдено: {_allGames.Count} игр · установлено: {_allGames.Count(g => g.IsInstalled)}."
-                        : "В локальных данных Steam не найдено игр.";
+                if (LibraryStatusText != null)
+                    LibraryStatusText.Text = _allGames.Count > 0
+                        ? BuildLibrarySummaryText()
+                        : "Найдено: 0\nУстановлено: 0 · Демо: 0";
             }
-            catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка загрузки игр: {ex.Message}"; return; }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (LibraryStatusText != null)
+                    LibraryStatusText.Text = $"Ошибка поиска игр: {ex.Message}";
+                return;
+            }
 
             _gameTypeScanCts?.Cancel();
             _gameTypeScanCts?.Dispose();
@@ -1890,7 +3131,9 @@ namespace AchievementLauncher
         private async Task ClassifyLibraryGamesAsync(List<SteamGame> games, CancellationToken ct)
         {
             using var throttle = new SemaphoreSlim(3, 3);
-            var pending = games.Where(g => string.IsNullOrWhiteSpace(g.StoreType)).ToList();
+            var pending = games
+                .Where(g => string.IsNullOrWhiteSpace(g.StoreType) || IsPlaceholderGameName(g.Name, g.AppId))
+                .ToList();
             int completed = 0;
 
             var tasks = pending.Select(async game =>
@@ -1898,7 +3141,28 @@ namespace AchievementLauncher
                 try
                 {
                     await throttle.WaitAsync(ct);
-                    try { await SteamGameLoader.FetchGameDetailsAsync(game, ct); }
+                    try
+                    {
+                        string knownNameBeforeLookup = game.Name;
+
+                        if (string.IsNullOrWhiteSpace(game.StoreType))
+                            await SteamGameLoader.FetchGameDetailsAsync(game, ct);
+
+                        if (IsPlaceholderGameName(game.Name, game.AppId) &&
+                            !IsPlaceholderGameName(knownNameBeforeLookup, game.AppId))
+                        {
+                            game.Name = knownNameBeforeLookup;
+                        }
+
+                        if (!ct.IsCancellationRequested && game.IsValidGame &&
+                            IsPlaceholderGameName(game.Name, game.AppId))
+                        {
+                            await RefreshGameNameAsync(game, ct);
+                        }
+
+                        if (IsPlaceholderGameName(game.Name, game.AppId))
+                            game.Name = $"Игра (AppID {game.AppId})";
+                    }
                     finally { throttle.Release(); }
 
                     if (ct.IsCancellationRequested) return;
@@ -1910,10 +3174,10 @@ namespace AchievementLauncher
 
                         completed++;
                         if (removed || completed % 10 == 0)
-                            ApplyGamesFilter();
+                            RefreshGamesListPreservingView();
 
-                        if (StatusText != null && completed < pending.Count)
-                            StatusText.Text = $"Определение типов игр: {completed}/{pending.Count}… · демо: {_allGames.Count(g => g.IsDemo)}";
+                        if (LibraryStatusText != null && completed < pending.Count)
+                            LibraryStatusText.Text = $"Поиск игр: {completed}/{pending.Count}\nНайдено: {_allGames.Count} · Демо: {_allGames.Count(g => g.IsDemo)}";
                     }, DispatcherPriority.Background);
                 }
                 catch (OperationCanceledException) { }
@@ -1927,9 +3191,9 @@ namespace AchievementLauncher
             {
                 await Dispatcher.InvokeAsync(() =>
                 {
-                    ApplyGamesFilter();
-                    if (StatusText != null)
-                        StatusText.Text = $"Найдено: {_allGames.Count} · установлено: {_allGames.Count(g => g.IsInstalled && !g.IsDemo)} · демо: {_allGames.Count(g => g.IsDemo)}";
+                    RefreshGamesListPreservingView();
+                    if (LibraryStatusText != null)
+                        LibraryStatusText.Text = BuildLibrarySummaryText();
                 });
             }
         }
@@ -1945,7 +3209,7 @@ namespace AchievementLauncher
             if (!_isGamesLoaded || BtnFilterInstalled == null || BtnFilterAll == null || BtnFilterShared == null || BtnFilterDemos == null) return;
             var regularGames = snapshot.Where(g => !g.IsDemo).ToList();
             BtnFilterInstalled.Content = $"Уст. {regularGames.Count(g => g.IsInstalled)}";
-            BtnFilterAll.Content = $"Все {regularGames.Count}";
+            BtnFilterAll.Content = $"Все {snapshot.Count}";
             BtnFilterShared.Content = $"Чужие {regularGames.Count(g => g.IsFromOtherAccount)}";
             BtnFilterDemos.Content = $"Demo {snapshot.Count(g => g.IsDemo)}";
         }
@@ -1963,7 +3227,7 @@ namespace AchievementLauncher
                     ? snapshot.Where(g => !g.IsDemo && g.IsFromOtherAccount)
                     : _showOnlyInstalled
                         ? snapshot.Where(g => !g.IsDemo && g.IsInstalled)
-                        : snapshot.Where(g => !g.IsDemo);
+                        : snapshot;
             if (!string.IsNullOrEmpty(query))
                 filtered = filtered.Where(g => (g.Name ?? string.Empty).ToLowerInvariant().Contains(query) || g.AppId.ToString().Contains(query));
 
@@ -1975,6 +3239,98 @@ namespace AchievementLauncher
                 var match = list.FirstOrDefault(g => g.AppId == _settings.LastOpenedAppId);
                 if (match != null) { _restoredLastGame = true; GamesList.SelectedItem = match; }
             }
+        }
+
+        private void RefreshGamesListPreservingView()
+        {
+            if (GamesList == null || SearchBox == null)
+                return;
+
+            uint selectedAppId = (GamesList.SelectedItem as SteamGame)?.AppId
+                ?? _currentGame?.AppId
+                ?? 0;
+
+            double scrollOffset = FindVisualChild<ScrollViewer>(GamesList)?.VerticalOffset ?? 0;
+
+            ApplyGamesFilter();
+
+            if (selectedAppId != 0)
+            {
+                var selectedGame = GamesList.Items
+                    .OfType<SteamGame>()
+                    .FirstOrDefault(g => g.AppId == selectedAppId);
+
+                if (selectedGame != null)
+                    GamesList.SelectedItem = selectedGame;
+            }
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (GamesList != null)
+                    FindVisualChild<ScrollViewer>(GamesList)?.ScrollToVerticalOffset(scrollOffset);
+            }), DispatcherPriority.ContextIdle);
+        }
+
+        private void GamesList_ScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            if (GamesList == null || (Math.Abs(e.VerticalChange) < 0.1 && Math.Abs(e.ExtentHeightChange) < 0.1))
+                return;
+
+            for (int i = 0; i < GamesList.Items.Count; i++)
+            {
+                if (GamesList.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement container &&
+                    container.IsVisible &&
+                    container.DataContext is SteamGame game &&
+                    game.AppId != _lastSelectedAppId &&
+                    IsPlaceholderGameName(game.Name, game.AppId))
+                {
+                    _ = RefreshGameNameAsync(game, _gameTypeScanCts?.Token ?? CancellationToken.None);
+                }
+            }
+        }
+
+        private async Task RefreshGameNameAsync(SteamGame game, CancellationToken cancellationToken)
+        {
+            if (game == null || !IsPlaceholderGameName(game.Name, game.AppId) ||
+                !_gameNameRefreshInProgress.TryAdd(game.AppId, 0))
+            {
+                return;
+            }
+
+            string previousName = game.Name;
+
+            try
+            {
+                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                linkedCts.CancelAfter(TimeSpan.FromSeconds(18));
+
+                await FetchStoreDetailsFastAsync(game, linkedCts.Token);
+
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                if (IsPlaceholderGameName(game.Name, game.AppId))
+                    game.Name = $"Игра (AppID {game.AppId})";
+
+                if (!string.Equals(previousName, game.Name, StringComparison.Ordinal))
+                {
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        if (_currentGame?.AppId == game.AppId && SelectedGameTitle != null)
+                            SelectedGameTitle.Text = game.Name;
+
+                        RefreshGamesListPreservingView();
+                    }, DispatcherPriority.DataBind);
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (IsPlaceholderGameName(game.Name, game.AppId))
+                    game.Name = $"Игра (AppID {game.AppId})";
+            }
+            finally { _gameNameRefreshInProgress.TryRemove(game.AppId, out _); }
         }
 
         private TranslateTransform EnsureSidebarContentTranslate()
@@ -2017,7 +3373,7 @@ namespace AchievementLauncher
                 SidebarColumn.Width = new GridLength(opening ? targetWidth : 0, GridUnitType.Pixel);
                 SidebarPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
                 SidebarPanel.Opacity = opening ? 1.0 : 0.0;
-                MainContentGrid.Margin = opening ? new Thickness(24, 20, 24, 20) : new Thickness(52, 20, 24, 20);
+                MainContentGrid.Margin = opening ? new Thickness(14, 14, 14, 14) : new Thickness(52, 14, 14, 14);
                 BtnBackToGames.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
                 contentTranslate.X = 0;
                 return;
@@ -2027,7 +3383,7 @@ namespace AchievementLauncher
             double endWidth = opening ? targetWidth : 0;
             SidebarPanel.ClipToBounds = true; SidebarPanel.Visibility = Visibility.Visible;
             SidebarPanel.BeginAnimation(MaxWidthProperty, null); SidebarPanel.MaxWidth = targetWidth;
-            if (opening) { MainContentGrid.Margin = new Thickness(24, 20, 24, 20); BtnBackToGames.Visibility = Visibility.Collapsed; }
+            if (opening) { MainContentGrid.Margin = new Thickness(14, 14, 14, 14); BtnBackToGames.Visibility = Visibility.Collapsed; }
 
             int fps = NormalizeFps(_settings.EffectsFps);
             TimeSpan duration = fps switch { <= 30 => TimeSpan.FromMilliseconds(130), <= 60 => TimeSpan.FromMilliseconds(190), _ => TimeSpan.FromMilliseconds(250) };
@@ -2046,12 +3402,60 @@ namespace AchievementLauncher
                     stopwatch.Stop(); _sidebarTimer?.Stop(); _sidebarTimer = null;
                     SidebarPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
                     SidebarColumn.Width = new GridLength(opening ? targetWidth : 0, GridUnitType.Pixel);
-                    MainContentGrid.Margin = opening ? new Thickness(24, 20, 24, 20) : new Thickness(52, 20, 24, 20);
+                    MainContentGrid.Margin = opening ? new Thickness(14, 14, 14, 14) : new Thickness(52, 14, 14, 14);
                     BtnBackToGames.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
                     SidebarPanel.Opacity = 1.0; contentTranslate.X = 0;
                 }
             }, Dispatcher);
             _sidebarTimer.Start();
+        }
+
+        private static bool IsPlaceholderGameName(string? name, uint appId)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                return true;
+
+            string value = name.Trim();
+
+            return value.Equals($"Игра (AppID {appId})", StringComparison.OrdinalIgnoreCase)
+                || value.StartsWith("Игра (AppID ", StringComparison.OrdinalIgnoreCase)
+                || value.StartsWith("appid_", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("Ошибка веб-страницы", StringComparison.OrdinalIgnoreCase)
+                || value.Equals("Steam", StringComparison.OrdinalIgnoreCase)
+                || value.Contains("Steam Community", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private void CurrentGame_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName != nameof(SteamGame.Name) &&
+                e.PropertyName != nameof(SteamGame.ShortDescription) &&
+                e.PropertyName != nameof(SteamGame.Developer) &&
+                e.PropertyName != nameof(SteamGame.ReleaseDate) &&
+                e.PropertyName != nameof(SteamGame.StoreType))
+            {
+                return;
+            }
+
+            if (sender is not SteamGame game)
+                return;
+
+            Action refresh = () =>
+            {
+                if (_currentGame?.AppId != game.AppId)
+                    return;
+
+                if (SelectedGameTitle != null)
+                {
+                    SelectedGameTitle.Text = IsPlaceholderGameName(game.Name, game.AppId)
+                        ? $"Игра (AppID {game.AppId})"
+                        : game.Name;
+                }
+
+                UpdateMetaAndDescription(game);
+            };
+
+            if (Dispatcher.CheckAccess()) refresh();
+            else Dispatcher.BeginInvoke(refresh, DispatcherPriority.DataBind);
         }
 
         private void GamesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -2062,7 +3466,12 @@ namespace AchievementLauncher
             Interlocked.Increment(ref _connectGeneration);
             _isConnectingSteam = false;
 
+            if (_currentGame != null)
+                _currentGame.PropertyChanged -= CurrentGame_PropertyChanged;
+
             _currentGame = game;
+            _currentGame.PropertyChanged += CurrentGame_PropertyChanged;
+
             _lastSelectedAppId = game.AppId;
 
             if (_settings.RestoreLastGame && _settings.LastOpenedAppId != game.AppId)
@@ -2074,10 +3483,27 @@ namespace AchievementLauncher
             _iconCts?.Cancel(); _iconCts?.Dispose(); _iconCts = new CancellationTokenSource();
             _detailsCts?.Cancel(); _detailsCts?.Dispose(); _detailsCts = new CancellationTokenSource();
 
+            if (IsPlaceholderGameName(game.Name, game.AppId))
+                game.Name = $"Игра (AppID {game.AppId})";
+
             if (SelectedGameTitle != null) SelectedGameTitle.Text = game.Name ?? string.Empty;
             ApplyBannerVisual(_bannerCache.TryGetValue(game.AppId, out var cached) ? cached : null);
             UpdateMetaAndDescription(game);
             UpdateConnectionButtonsState();
+
+            var neighbors = GamesList.Items
+                .OfType<SteamGame>()
+                .SkipWhile(g => g.AppId != game.AppId)
+                .Skip(1)
+                .Take(4)
+                .Select(g => g.AppId)
+                .Prepend(game.AppId);
+            PrefetchReleaseVideos(neighbors);
+
+            if (TabDiscussions?.IsChecked == true)
+                _ = OpenDiscussionsInsideAreaAsync();
+            else if ((FindName("TabVideos") as RadioButton)?.IsChecked == true)
+                _ = OpenOfficialReleaseVideoInsideAreaAsync(forceReload: true);
 
             _ = LoadBannerAsync(game);
             _ = LoadDetailsAsync(game, _detailsCts.Token);
@@ -2323,7 +3749,9 @@ namespace AchievementLauncher
                 try
                 {
                     var cached = JsonSerializer.Deserialize<CachedGameDetails>(await File.ReadAllTextAsync(cachePath, ct));
-                    if (cached != null && !string.IsNullOrWhiteSpace(cached.ShortDescription) &&
+                    if (cached != null &&
+                        !IsPlaceholderGameName(cached.Name, game.AppId) &&
+                        !string.IsNullOrWhiteSpace(cached.ShortDescription) &&
                         !string.IsNullOrWhiteSpace(cached.StoreType))
                     {
                         game.StoreType = cached.StoreType;
@@ -2352,8 +3780,15 @@ namespace AchievementLauncher
                     {
                         if (data.TryGetProperty("type", out var typeEl) && string.IsNullOrWhiteSpace(game.StoreType))
                             game.StoreType = typeEl.GetString()?.ToLowerInvariant() ?? string.Empty;
-                        if (data.TryGetProperty("name", out var nameEl) && !string.IsNullOrWhiteSpace(nameEl.GetString()))
-                            game.Name = nameEl.GetString()!;
+                        if (data.TryGetProperty("name", out var nameEl))
+                        {
+                            string? storeName = nameEl.GetString()?.Trim();
+                            if (!string.IsNullOrWhiteSpace(storeName) &&
+                                !IsPlaceholderGameName(storeName, game.AppId))
+                            {
+                                game.Name = storeName;
+                            }
+                        }
                         if (data.TryGetProperty("short_description", out var descEl) && !string.IsNullOrWhiteSpace(descEl.GetString()))
                             game.ShortDescription = WebUtility.HtmlDecode(descEl.GetString() ?? string.Empty).Trim();
                         if (data.TryGetProperty("header_image", out var imgEl) && !string.IsNullOrWhiteSpace(imgEl.GetString()))
@@ -2370,7 +3805,10 @@ namespace AchievementLauncher
                 catch { }
             }
 
-            if (!string.IsNullOrWhiteSpace(game.Name) && !game.Name.StartsWith("Игра (AppID", StringComparison.OrdinalIgnoreCase))
+            if (IsPlaceholderGameName(game.Name, game.AppId))
+                game.Name = $"Игра (AppID {game.AppId})";
+
+            if (!IsPlaceholderGameName(game.Name, game.AppId))
             {
                 game.DetailsLoaded = true;
                 var toCache = new CachedGameDetails
@@ -2390,30 +3828,52 @@ namespace AchievementLauncher
         {
             try
             {
-                if (game.DetailsLoaded && !string.IsNullOrWhiteSpace(game.ShortDescription) &&
-                    !game.Name.StartsWith("Игра (AppID", StringComparison.OrdinalIgnoreCase))
+                if (game.DetailsLoaded &&
+                    !string.IsNullOrWhiteSpace(game.ShortDescription) &&
+                    !IsPlaceholderGameName(game.Name, game.AppId))
                 {
                     UpdateMetaAndDescription(game);
                     return;
                 }
 
                 UpdateMetaAndDescription(game, isLoading: true);
-                using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                linkedCts.CancelAfter(TimeSpan.FromSeconds(6.0));
-                await FetchStoreDetailsFastAsync(game, linkedCts.Token);
 
-                if (ct.IsCancellationRequested || _lastSelectedAppId != game.AppId) return;
-                if (SelectedGameTitle != null) SelectedGameTitle.Text = game.Name ?? string.Empty;
+                using var linkedCts =
+                    CancellationTokenSource.CreateLinkedTokenSource(ct);
+
+                linkedCts.CancelAfter(TimeSpan.FromSeconds(15));
+
+                if (IsPlaceholderGameName(game.Name, game.AppId))
+                    await RefreshGameNameAsync(game, linkedCts.Token);
+                else
+                    await FetchStoreDetailsFastAsync(game, linkedCts.Token);
+
+                if (ct.IsCancellationRequested ||
+                    _lastSelectedAppId != game.AppId)
+                    return;
+
+                if (SelectedGameTitle != null)
+                {
+                    SelectedGameTitle.Text = IsPlaceholderGameName(game.Name, game.AppId)
+                        ? $"Игра (AppID {game.AppId})"
+                        : game.Name;
+                }
+
                 UpdateMetaAndDescription(game);
                 ApplyGamesFilter();
 
-                if (!_bannerCache.ContainsKey(game.AppId) && !string.IsNullOrWhiteSpace(game.HeaderImageUrl))
+                if (!_bannerCache.ContainsKey(game.AppId) &&
+                    !string.IsNullOrWhiteSpace(game.HeaderImageUrl))
+                {
                     _ = LoadBannerAsync(game);
+                }
             }
             catch (Exception ex)
             {
                 LogCrash(ex);
-                if (_lastSelectedAppId == game.AppId) UpdateMetaAndDescription(game);
+
+                if (_lastSelectedAppId == game.AppId)
+                    UpdateMetaAndDescription(game);
             }
         }
 
@@ -2470,10 +3930,7 @@ namespace AchievementLauncher
                             if (SteamClient.IsValid)
                                 SteamClient.Shutdown();
                         }
-                        catch (Exception ex)
-                        {
-                            LogCrash(ex);
-                        }
+                        catch (Exception ex) { LogCrash(ex); }
                         finally
                         {
                             Environment.SetEnvironmentVariable("SteamAppId", null);
@@ -2537,15 +3994,8 @@ namespace AchievementLauncher
                     _ = initTask.ContinueWith(
                         _ =>
                         {
-                            try
-                            {
-                                if (SteamClient.IsValid)
-                                    SteamClient.Shutdown();
-                            }
-                            catch (Exception ex)
-                            {
-                                LogCrash(ex);
-                            }
+                            try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
+                            catch (Exception ex) { LogCrash(ex); }
                             finally
                             {
                                 Environment.SetEnvironmentVariable("SteamAppId", null);
@@ -2568,15 +4018,8 @@ namespace AchievementLauncher
 
                 if (!initOk)
                 {
-                    try
-                    {
-                        if (SteamClient.IsValid)
-                            SteamClient.Shutdown();
-                    }
-                    catch (Exception ex)
-                    {
-                        LogCrash(ex);
-                    }
+                    try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
+                    catch (Exception ex) { LogCrash(ex); }
                     finally
                     {
                         Environment.SetEnvironmentVariable("SteamAppId", null);
@@ -2590,15 +4033,8 @@ namespace AchievementLauncher
                 {
                     await Task.Run(() =>
                     {
-                        try
-                        {
-                            if (SteamClient.IsValid)
-                                SteamClient.Shutdown();
-                        }
-                        catch (Exception ex)
-                        {
-                            LogCrash(ex);
-                        }
+                        try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
+                        catch (Exception ex) { LogCrash(ex); }
                         finally
                         {
                             Environment.SetEnvironmentVariable("SteamAppId", null);
@@ -2681,7 +4117,19 @@ namespace AchievementLauncher
                 }
 
                 if (lockAcquired)
+                {
                     _steamLock.Release();
+                    lockAcquired = false;
+                }
+
+                if (generation == _connectGeneration &&
+                    !ct.IsCancellationRequested &&
+                    !Dispatcher.HasShutdownStarted &&
+                    SteamClient.IsValid &&
+                    _connectedAppId == appId)
+                {
+                    StartGameProcessMonitor(appId);
+                }
             }
         }
 
@@ -4007,7 +5455,16 @@ namespace AchievementLauncher
         {
             SaveSettings();
             StopSteamCallbackPump();
-            _autoSaveTimer?.Stop(); _sidebarTimer?.Stop(); _toastTimer?.Stop(); _placeholderTimer?.Stop(); _seasonTimer?.Stop(); _seasonStopwatch.Stop();
+            _gameProcessMonitorTimer?.Stop();
+
+            _autoSaveTimer?.Stop();
+            _sidebarTimer?.Stop();
+            _toastTimer?.Stop();
+            _placeholderTimer?.Stop();
+            _seasonTimer?.Stop();
+            _seasonStopwatch.Stop();
+            _prefetchCts?.Cancel(); _prefetchCts?.Dispose();
+            _videoLoadCts?.Cancel(); _videoLoadCts?.Dispose();
             _connectCts?.Cancel(); _connectCts?.Dispose();
             _achDetailCts?.Cancel(); _achDetailCts?.Dispose();
             _licenseScanCts?.Cancel(); _licenseScanCts?.Dispose();
@@ -4024,10 +5481,7 @@ namespace AchievementLauncher
                     if (SteamClient.IsValid)
                         SteamClient.Shutdown();
                 }
-                catch (Exception ex)
-                {
-                    LogCrash(ex);
-                }
+                catch (Exception ex) { LogCrash(ex); }
                 finally
                 {
                     Environment.SetEnvironmentVariable("SteamAppId", null);
@@ -4047,10 +5501,7 @@ namespace AchievementLauncher
                         if (SteamClient.IsValid)
                             SteamClient.Shutdown();
                     }
-                    catch (Exception ex)
-                    {
-                        LogCrash(ex);
-                    }
+                    catch (Exception ex) { LogCrash(ex); }
                     finally
                     {
                         Environment.SetEnvironmentVariable("SteamAppId", null);

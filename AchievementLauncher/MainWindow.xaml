@@ -1119,6 +1119,38 @@
                                       Checked="SettingChanged" Unchecked="SettingChanged"/>
 
                             <Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
+                                    BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="Полная библиотека Steam" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock Text="Для получения всех игр аккаунта укажите Steam Web API key. «Сведения об играх» должны быть видны через API."
+                                               FontSize="11" Foreground="{DynamicResource TextSecondary}"
+                                               TextWrapping="Wrap" Margin="0,3,0,8"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <PasswordBox x:Name="SteamApiKeyBox" Grid.Column="0" Height="30"
+                                                     Background="{DynamicResource BgMain}"
+                                                     Foreground="{DynamicResource TextPrimary}"
+                                                     BorderBrush="{DynamicResource BorderControl}"
+                                                     BorderThickness="1" Padding="8,4"
+                                                     VerticalContentAlignment="Center"
+                                                     ToolTip="Steam Web API key. Ключ хранится локально в защищённых настройках."/>
+                                        <Button Grid.Column="2" Content="Сохранить и обновить"
+                                                Style="{StaticResource BtnSecondaryAction}"
+                                                Height="30" Padding="9,0" FontSize="11"
+                                                Click="BtnSaveSteamApiKey_Click"/>
+                                    </Grid>
+                                    <TextBlock Text="Ключ можно создать на steamcommunity.com/dev/apikey. Он сохраняется в настройках Windows с DPAPI."
+                                               FontSize="10.5" Foreground="{DynamicResource TextSecondary}"
+                                               TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12">
                                 <Grid>
                                     <Grid.ColumnDefinitions>

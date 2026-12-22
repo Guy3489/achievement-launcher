@@ -85,6 +85,8 @@ namespace AchievementLauncher
         }
     }
 
+    public sealed record SteamOwnedGamesResult(bool Success, int GameCount, List<SteamGame> Games, string Message);
+
     public static class SteamGameLoader
     {
         private static readonly string CacheDir = Path.Combine(
@@ -108,7 +110,7 @@ namespace AchievementLauncher
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         })
         {
-            Timeout = TimeSpan.FromSeconds(15)
+            Timeout = TimeSpan.FromSeconds(30)
         };
 
         static SteamGameLoader()
@@ -175,7 +177,7 @@ namespace AchievementLauncher
 
         private const ulong SteamId64Base = 76561197960265728UL;
 
-        private static string? GetActiveSteamId64()
+        public static string? GetActiveSteamId64()
         {
             if (string.IsNullOrWhiteSpace(_steamPath)) return null;
             string loginUsersPath = Path.Combine(_steamPath, "config", "loginusers.vdf");
@@ -220,6 +222,106 @@ namespace AchievementLauncher
             return !string.IsNullOrWhiteSpace(ownerSteamId) &&
                    !string.IsNullOrWhiteSpace(activeId) &&
                    !string.Equals(ownerSteamId, activeId, StringComparison.Ordinal);
+        }
+
+        public static async Task<SteamOwnedGamesResult> LoadOwnedGamesAsync(
+            string apiKey,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(apiKey))
+                return new SteamOwnedGamesResult(false, 0, new List<SteamGame>(), "Ключ Steam Web API не задан.");
+
+            string? steamId64 = GetActiveSteamId64();
+            if (string.IsNullOrWhiteSpace(steamId64))
+                return new SteamOwnedGamesResult(false, 0, new List<SteamGame>(), "Не удалось определить активный Steam-аккаунт.");
+
+            try
+            {
+                string url =
+                    "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/" +
+                    $"?key={Uri.EscapeDataString(apiKey.Trim())}" +
+                    $"&steamid={Uri.EscapeDataString(steamId64)}" +
+                    "&include_appinfo=1&include_played_free_games=1&format=json";
+
+                using var response = await _httpClient.GetAsync(
+                    url,
+                    HttpCompletionOption.ResponseHeadersRead,
+                    cancellationToken);
+                response.EnsureSuccessStatusCode();
+
+                await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+                if (!document.RootElement.TryGetProperty("response", out var responseNode) ||
+                    !responseNode.TryGetProperty("games", out var gamesNode) ||
+                    gamesNode.ValueKind != JsonValueKind.Array)
+                {
+                    return new SteamOwnedGamesResult(
+                        false, 0, new List<SteamGame>(),
+                        "Steam не вернул список игр. Проверьте ключ API и настройку приватности «Сведения об играх».");
+                }
+
+                int reportedCount = responseNode.TryGetProperty("game_count", out var countNode) &&
+                    countNode.TryGetInt32(out int parsedCount)
+                        ? parsedCount
+                        : gamesNode.GetArrayLength();
+
+                var games = new List<SteamGame>(gamesNode.GetArrayLength());
+                foreach (var node in gamesNode.EnumerateArray())
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    if (!node.TryGetProperty("appid", out var idNode) ||
+                        !idNode.TryGetUInt32(out uint appId) ||
+                        appId == 0 ||
+                        IgnoredAppIds.Contains(appId))
+                        continue;
+
+                    string? name = node.TryGetProperty("name", out var nameNode)
+                        ? nameNode.GetString()?.Trim()
+                        : null;
+
+                    bool hasName = !string.IsNullOrWhiteSpace(name);
+                    games.Add(new SteamGame
+                    {
+                        AppId = appId,
+                        Name = hasName ? name! : $"Игра (AppID {appId})",
+                        HeaderImageUrl = GetDirectHeaderUrl(appId),
+                        StoreType = hasName ? "game" : string.Empty,
+                        DetailsLoaded = hasName,
+                        IsInstalled = false,
+                        IsValidGame = true
+                    });
+                }
+
+                return new SteamOwnedGamesResult(
+                    true,
+                    Math.Max(reportedCount, games.Count),
+                    games,
+                    $"Steam вернул {games.Count} игр аккаунта.");
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (HttpRequestException)
+            {
+                return new SteamOwnedGamesResult(
+                    false, 0, new List<SteamGame>(),
+                    "Не удалось получить библиотеку из Steam. Проверьте интернет, ключ API и приватность профиля.");
+            }
+            catch (JsonException)
+            {
+                return new SteamOwnedGamesResult(
+                    false, 0, new List<SteamGame>(),
+                    "Steam вернул данные библиотеки в неизвестном формате.");
+            }
+            catch
+            {
+                return new SteamOwnedGamesResult(
+                    false, 0, new List<SteamGame>(),
+                    "Не удалось загрузить полный список игр Steam.");
+            }
         }
 
         public static List<SteamGame> LoadInstalledGames()

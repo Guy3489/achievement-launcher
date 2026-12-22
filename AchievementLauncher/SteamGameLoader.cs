@@ -460,7 +460,7 @@ namespace AchievementLauncher
                     var cached = JsonSerializer.Deserialize<SteamGame>(File.ReadAllText(metaPath));
                     if (cached == null) continue;
 
-                    bool placeholderName = cached.Name?.StartsWith("appid_", StringComparison.OrdinalIgnoreCase) == true;
+                    bool placeholderName = IsPlaceholderName(cached.Name);
                     if (cached.DetailsLoaded && !string.IsNullOrWhiteSpace(cached.StoreType) &&
                         (cached.StoreType != "game" && cached.StoreType != "demo" || !cached.IsValidGame ||
                          (IsGarbageName(cached.Name) && !placeholderName)))

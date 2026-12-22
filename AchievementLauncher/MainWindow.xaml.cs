@@ -3145,7 +3145,6 @@ namespace AchievementLauncher
 
             _autoSaveTimer?.Stop();
             await _steamLock.WaitAsync();
-            TaskCompletionSource<Result>? storedSignal = null;
             Action<Result>? storedHandler = null;
             try
             {
@@ -3170,13 +3169,22 @@ namespace AchievementLauncher
                     return;
                 }
 
-                // Clear only achievement flags. ResetAll(false) resets the game's stats,
-                // while ResetAll(true) also clears stats unrelated to achievements.
+                // Clear only achievement flags; do not reset unrelated game statistics.
+                int clearFailed = 0;
                 foreach (var achievement in before)
-                    if (achievement.State)
-                        achievement.Clear();
+                {
+                    if (achievement.State && !achievement.Clear())
+                        clearFailed++;
+                }
 
-                storedSignal = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (clearFailed == unlockedBefore)
+                {
+                    if (StatusText != null) StatusText.Text = "Steam не смог сбросить достижения. Проверьте доступность статистики игры.";
+                    ShowToast("Steam не принял сброс достижений", isError: true);
+                    return;
+                }
+
+                var storedSignal = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
                 storedHandler = result => storedSignal.TrySetResult(result);
                 SteamUserStats.OnUserStatsStored += storedHandler;
 
@@ -3235,13 +3243,17 @@ namespace AchievementLauncher
 
                 RebuildDisplayedAchievements();
                 if (StatusText != null)
+                {
                     StatusText.Text = stillUnlocked == 0
                         ? $"Steam подтвердил сброс! (0 из {_achievements.Count})"
                         : $"Steam сохранил запрос, но осталось открыто: {stillUnlocked} из {_achievements.Count}.";
+                    if (clearFailed > 0)
+                        StatusText.Text += $" Не удалось очистить локально: {clearFailed}.";
+                }
 
-                ShowToast(stillUnlocked == 0
+                ShowToast(stillUnlocked == 0 && clearFailed == 0
                     ? $"Достижения сброшены ({_achievements.Count})"
-                    : $"Осталось открыто: {stillUnlocked}", isError: stillUnlocked > 0);
+                    : $"Осталось открыто: {stillUnlocked}", isError: stillUnlocked > 0 || clearFailed > 0);
             }
             catch (Exception ex)
             {

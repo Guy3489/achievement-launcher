@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace AchievementLauncher
@@ -89,6 +90,10 @@ namespace AchievementLauncher
         private static readonly string CacheDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AchievementLauncher", "cache");
+        private static readonly string AppListCachePath = Path.Combine(CacheDir, "steam_app_names.json");
+        private static readonly SemaphoreSlim AppListGate = new(1, 1);
+        private static Dictionary<uint, string>? _appNames;
+        private static DateTime _appNamesLoadedUtc;
 
         private static readonly string? _steamPath;
 
@@ -103,7 +108,7 @@ namespace AchievementLauncher
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         })
         {
-            Timeout = TimeSpan.FromSeconds(4)
+            Timeout = TimeSpan.FromSeconds(15)
         };
 
         static SteamGameLoader()
@@ -126,6 +131,46 @@ namespace AchievementLauncher
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
             return key?.GetValue("SteamPath")?.ToString();
+        }
+
+        /// <summary>
+        /// A Steam appmanifest can remain after an uninstall or an interrupted download.
+        /// Treat a game as installed only when Steam marks its content as installed and
+        /// the corresponding install directory actually contains files.
+        /// </summary>
+        public static bool IsManifestInstalled(string manifestPath, string steamAppsPath)
+        {
+            try
+            {
+                if (!File.Exists(manifestPath)) return false;
+
+                string content = File.ReadAllText(manifestPath);
+                var stateMatch = Regex.Match(content, "\\\"StateFlags\\\"\\s+\\\"(\\d+)\\\"", RegexOptions.IgnoreCase);
+                if (stateMatch.Success && uint.TryParse(stateMatch.Groups[1].Value, out uint stateFlags))
+                {
+                    if ((stateFlags & 4u) == 0) return false;
+                }
+                else if (stateMatch.Success)
+                {
+                    return false;
+                }
+
+                var installDirMatch = Regex.Match(content, "\\\"installdir\\\"\\s+\\\"([^\\\"]+)\\\"", RegexOptions.IgnoreCase);
+                if (!installDirMatch.Success) return false;
+
+                string commonRoot = Path.GetFullPath(Path.Combine(steamAppsPath, "common"));
+                string installPath = Path.GetFullPath(Path.Combine(commonRoot, installDirMatch.Groups[1].Value));
+                string safePrefix = commonRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                if (!installPath.StartsWith(safePrefix, StringComparison.OrdinalIgnoreCase)) return false;
+                if (!Directory.Exists(installPath)) return false;
+
+                // An empty leftover folder is not an installation.
+                return Directory.EnumerateFiles(installPath, "*", SearchOption.AllDirectories).Take(1).Any();
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private const ulong SteamId64Base = 76561197960265728UL;
@@ -216,29 +261,13 @@ namespace AchievementLauncher
                         string text = File.ReadAllText(acfFile);
                         var idMatch = Regex.Match(text, "\"appid\"\\s+\"(\\d+)\"");
                         var nameMatch = Regex.Match(text, "\"name\"\\s+\"([^\"]+)\"");
-                        var stateMatch = Regex.Match(text, "\"StateFlags\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase);
                         var ownerMatch = Regex.Match(text, "\"LastOwner\"\\s+\"(\\d{17})\"", RegexOptions.IgnoreCase);
 
                         if (idMatch.Success && uint.TryParse(idMatch.Groups[1].Value, out uint appId))
                         {
                             if (IgnoredAppIds.Contains(appId)) continue;
 
-                            // StateFlags bit 4 is the installed-content flag. A manifest can
-                            // exist while a game is only queued/downloading, so a missing or
-                            // malformed flag must not inflate the installed counter.
-                            bool isInstalled;
-                            if (stateMatch.Success && uint.TryParse(stateMatch.Groups[1].Value, out uint stateFlags))
-                            {
-                                isInstalled = (stateFlags & 4u) != 0;
-                            }
-                            else
-                            {
-                                // Older manifests may omit StateFlags. Fall back to the
-                                // actual install directory instead of assuming installation.
-                                var installDirMatch = Regex.Match(text, "\"installdir\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                                isInstalled = installDirMatch.Success &&
-                                    Directory.Exists(Path.Combine(lib, "common", installDirMatch.Groups[1].Value));
-                            }
+                            bool isInstalled = IsManifestInstalled(acfFile, lib);
 
                             string ownerSteamId = ownerMatch.Success ? ownerMatch.Groups[1].Value : string.Empty;
                             string name = nameMatch.Success ? nameMatch.Groups[1].Value : $"Игра (AppID {appId})";
@@ -383,7 +412,110 @@ namespace AchievementLauncher
             return n.StartsWith("PEGI ") || n.StartsWith("ESRB ") || n == "STEAMWORKS";
         }
 
-        public static async Task FetchGameDetailsAsync(SteamGame game, System.Threading.CancellationToken cancellationToken = default)
+        private static bool IsPlaceholderName(string? name) =>
+            string.IsNullOrWhiteSpace(name) ||
+            name.StartsWith("appid_", StringComparison.OrdinalIgnoreCase) ||
+            name.StartsWith("Игра (AppID ", StringComparison.OrdinalIgnoreCase);
+
+        private static async Task ApplyGlobalAppNameFallbackAsync(SteamGame game, CancellationToken cancellationToken)
+        {
+            if (!IsPlaceholderName(game.Name)) return;
+
+            try
+            {
+                Dictionary<uint, string> names = await GetGlobalAppNamesAsync(cancellationToken);
+                if (names.TryGetValue(game.AppId, out string? name) && !string.IsNullOrWhiteSpace(name) && !IsGarbageName(name))
+                    game.Name = name;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch { }
+        }
+
+        private static async Task<Dictionary<uint, string>> GetGlobalAppNamesAsync(CancellationToken cancellationToken)
+        {
+            if (_appNames != null && DateTime.UtcNow - _appNamesLoadedUtc < TimeSpan.FromHours(24))
+                return _appNames;
+
+            await AppListGate.WaitAsync(cancellationToken);
+            try
+            {
+                if (_appNames != null && DateTime.UtcNow - _appNamesLoadedUtc < TimeSpan.FromHours(24))
+                    return _appNames;
+
+                Dictionary<uint, string>? cached = null;
+                DateTime cacheWriteUtc = DateTime.MinValue;
+                if (File.Exists(AppListCachePath))
+                {
+                    try
+                    {
+                        cacheWriteUtc = File.GetLastWriteTimeUtc(AppListCachePath);
+                        cached = JsonSerializer.Deserialize<Dictionary<uint, string>>(
+                            await File.ReadAllTextAsync(AppListCachePath, cancellationToken));
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                    catch { }
+                }
+
+                if (cached is { Count: > 0 } && cacheWriteUtc >= DateTime.UtcNow.AddDays(-7))
+                {
+                    _appNames = cached;
+                    _appNamesLoadedUtc = DateTime.UtcNow;
+                    return _appNames;
+                }
+
+                try
+                {
+                    using var response = await _httpClient.GetAsync(
+                        "https://api.steampowered.com/ISteamApps/GetAppList/v2/",
+                        HttpCompletionOption.ResponseHeadersRead,
+                        cancellationToken);
+                    response.EnsureSuccessStatusCode();
+                    await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                    using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+
+                    if (document.RootElement.TryGetProperty("applist", out var appList) &&
+                        appList.TryGetProperty("apps", out var apps) && apps.ValueKind == JsonValueKind.Array)
+                    {
+                        var names = new Dictionary<uint, string>();
+                        foreach (var app in apps.EnumerateArray())
+                        {
+                            if (!app.TryGetProperty("appid", out var idNode) || !idNode.TryGetUInt32(out uint id) || id == 0)
+                                continue;
+                            if (!app.TryGetProperty("name", out var nameNode)) continue;
+                            string? name = nameNode.GetString()?.Trim();
+                            if (!string.IsNullOrWhiteSpace(name)) names[id] = name;
+                        }
+
+                        if (names.Count > 0)
+                        {
+                            Directory.CreateDirectory(CacheDir);
+                            await File.WriteAllTextAsync(AppListCachePath, JsonSerializer.Serialize(names), cancellationToken);
+                            _appNames = names;
+                            _appNamesLoadedUtc = DateTime.UtcNow;
+                            return _appNames;
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+                catch { }
+
+                // A stale cache is still more useful than replacing all titles with AppIDs.
+                _appNames = cached ?? new Dictionary<uint, string>();
+                _appNamesLoadedUtc = cached is { Count: > 0 }
+                    ? DateTime.UtcNow
+                    : DateTime.UtcNow.AddMinutes(-55);
+                return _appNames;
+            }
+            finally
+            {
+                AppListGate.Release();
+            }
+        }
+
+        public static async Task FetchGameDetailsAsync(SteamGame game, CancellationToken cancellationToken = default)
         {
             if (game.DetailsLoaded && !string.IsNullOrWhiteSpace(game.StoreType)) return;
 
@@ -392,11 +524,11 @@ namespace AchievementLauncher
             {
                 try
                 {
-                    string cachedJson = await File.ReadAllTextAsync(metaPath);
+                    string cachedJson = await File.ReadAllTextAsync(metaPath, cancellationToken);
                     var cached = JsonSerializer.Deserialize<SteamGame>(cachedJson);
                     if (cached != null)
                     {
-                        bool placeholderName = cached.Name?.StartsWith("appid_", StringComparison.OrdinalIgnoreCase) == true;
+                        bool placeholderName = IsPlaceholderName(cached.Name);
                         if (cached.DetailsLoaded && !string.IsNullOrWhiteSpace(cached.StoreType) &&
                             (cached.StoreType != "game" && cached.StoreType != "demo" || !cached.IsValidGame ||
                              (IsGarbageName(cached.Name) && !placeholderName)))
@@ -422,6 +554,7 @@ namespace AchievementLauncher
                         }
                     }
                 }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
                 catch { }
             }
 
@@ -431,16 +564,14 @@ namespace AchievementLauncher
                 string json = await _httpClient.GetStringAsync(url, cancellationToken);
 
                 using var doc = JsonDocument.Parse(json);
-                if (!doc.RootElement.TryGetProperty(game.AppId.ToString(), out var appNode)) return;
-                if (!appNode.TryGetProperty("success", out var successNode) || !successNode.GetBoolean())
+                if (!doc.RootElement.TryGetProperty(game.AppId.ToString(), out var appNode) ||
+                    !appNode.TryGetProperty("success", out var successNode) || !successNode.GetBoolean() ||
+                    !appNode.TryGetProperty("data", out var dataNode))
                 {
-                    // A failed Store lookup is not proof that the app is invalid.
-                    // Keep it in the local library and allow a later retry.
+                    await ApplyGlobalAppNameFallbackAsync(game, cancellationToken);
                     return;
                 }
-                if (!appNode.TryGetProperty("data", out var dataNode)) return;
 
-                // Жёсткий фильтр: оставляем ТОЛЬКО реальные игры и демки
                 if (dataNode.TryGetProperty("type", out var typeNode))
                 {
                     string type = typeNode.GetString()?.ToLowerInvariant() ?? "";
@@ -449,7 +580,7 @@ namespace AchievementLauncher
                     {
                         game.IsValidGame = false;
                         game.DetailsLoaded = true;
-                        try { await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game)); } catch { }
+                        try { await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game), cancellationToken); } catch { }
                         return;
                     }
                 }
@@ -460,10 +591,15 @@ namespace AchievementLauncher
 
                 if (IsGarbageName(fetchedName))
                 {
-                    game.IsValidGame = false;
-                    game.DetailsLoaded = true;
-                    try { await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game)); } catch { }
-                    return;
+                    await ApplyGlobalAppNameFallbackAsync(game, cancellationToken);
+                    fetchedName = game.Name;
+                    if (IsGarbageName(fetchedName))
+                    {
+                        game.IsValidGame = false;
+                        game.DetailsLoaded = true;
+                        try { await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game), cancellationToken); } catch { }
+                        return;
+                    }
                 }
 
                 game.Name = fetchedName;
@@ -474,7 +610,7 @@ namespace AchievementLauncher
                 if (dataNode.TryGetProperty("short_description", out var descNode))
                     game.ShortDescription = Regex.Replace(descNode.GetString() ?? "", "<.*?>", string.Empty);
 
-                if (dataNode.TryGetProperty("developers", out var devNode) && devNode.GetArrayLength() > 0)
+                if (dataNode.TryGetProperty("developers", out var devNode) && devNode.ValueKind == JsonValueKind.Array && devNode.GetArrayLength() > 0)
                     game.Developer = devNode[0].GetString();
 
                 if (dataNode.TryGetProperty("release_date", out var relNode) &&
@@ -484,90 +620,17 @@ namespace AchievementLauncher
                 game.IsValidGame = true;
                 game.DetailsLoaded = true;
 
-                try
-                {
-                    await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game), cancellationToken);
-                }
+                try { await File.WriteAllTextAsync(metaPath, JsonSerializer.Serialize(game), cancellationToken); }
                 catch { }
             }
-            catch { }
-        }
-
-        private static byte[]? TryLoadFromLocalSteamCache(uint appId)
-        {
-            if (string.IsNullOrEmpty(_steamPath)) return null;
-
-            string libCacheDir = Path.Combine(_steamPath, "appcache", "librarycache");
-            if (!Directory.Exists(libCacheDir)) return null;
-
-            string[] candidates =
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                Path.Combine(libCacheDir, $"{appId}_header.jpg"),
-                Path.Combine(libCacheDir, $"{appId}_library_hero.jpg"),
-                Path.Combine(libCacheDir, $"{appId}_library_600x900.jpg"),
-                Path.Combine(libCacheDir, $"{appId}", "header.jpg"),
-                Path.Combine(libCacheDir, $"{appId}", "library_hero.jpg")
-            };
-
-            foreach (var path in candidates)
-            {
-                if (!File.Exists(path)) continue;
-                try
-                {
-                    var bytes = File.ReadAllBytes(path);
-                    if (bytes.Length > 1024) return bytes;
-                }
-                catch { }
+                throw;
             }
-
-            return null;
-        }
-
-        public static async Task<byte[]?> DownloadImageBytesAsync(uint appId, string? apiHeaderUrl = null)
-        {
-            var localSteamBytes = TryLoadFromLocalSteamCache(appId);
-            if (localSteamBytes != null)
-                return localSteamBytes;
-
-            string cachePath = GetCachedImagePath(appId);
-            if (File.Exists(cachePath))
+            catch
             {
-                try
-                {
-                    byte[] cachedBytes = await File.ReadAllBytesAsync(cachePath);
-                    if (cachedBytes.Length > 1024)
-                        return cachedBytes;
-                    File.Delete(cachePath);
-                }
-                catch { }
+                await ApplyGlobalAppNameFallbackAsync(game, cancellationToken);
             }
-
-            var urlsToTry = new List<string>();
-            if (!string.IsNullOrWhiteSpace(apiHeaderUrl))
-                urlsToTry.Add(apiHeaderUrl);
-
-            urlsToTry.Add($"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/header.jpg");
-            urlsToTry.Add($"https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps/{appId}/header.jpg");
-            urlsToTry.Add($"https://cdn.akamai.steamstatic.com/steam/apps/{appId}/header.jpg");
-            urlsToTry.Add($"https://cdn.cloudflare.steamstatic.com/steam/apps/{appId}/capsule_616x353.jpg");
-
-            foreach (var url in urlsToTry.Distinct())
-            {
-                try
-                {
-                    using var response = await _httpClient.GetAsync(url);
-                    if (!response.IsSuccessStatusCode) continue;
-
-                    byte[] bytes = await response.Content.ReadAsByteArrayAsync();
-                    if (bytes.Length <= 1024) continue;
-
-                    try { await File.WriteAllBytesAsync(cachePath, bytes); } catch { }
-                    return bytes;
-                }
-                catch { }
-            }
-
-            return null;
         }
     }
 }

@@ -30,10 +30,13 @@ try {
 
     & $Compiler /Qp "/DPublishDir=$publish" "/O$build" (Join-Path $root 'installer.iss')
     if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+    $downloader = 'AchievementLauncher-Download.exe'
+    dotnet build (Join-Path $root 'Downloader/Downloader.csproj') -c Release "-p:Version=$version" -o $build
+    if ($LASTEXITCODE) { throw 'Downloader build failed' }
     $setup = 'AchievementLauncher-Setup-win-x64.exe'
     $portable = "AchievementLauncher-v$version-win-x64.zip"
     [IO.Compression.ZipFile]::CreateFromDirectory($publish, (Join-Path $build $portable))
-    $hashes = foreach ($name in $setup, $portable) {
+    $hashes = foreach ($name in $downloader, $setup, $portable) {
         $path = Join-Path $build $name
         $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
         Copy-Item -LiteralPath $path -Destination $dist -Force

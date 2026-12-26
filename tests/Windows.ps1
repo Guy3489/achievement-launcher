@@ -27,6 +27,17 @@ function Invoke-SetupCheck([string]$Path, [string]$Options) {
     if ($proc.ExitCode -ne 0) { throw "$Path exited with $($proc.ExitCode)" }
 }
 
+$download = (Resolve-Path './dist/AchievementLauncher-Download.exe').Path
+$loader = Start-Process -FilePath $download -WindowStyle Hidden -PassThru
+try {
+    if (!$loader.WaitForInputIdle(15000)) { throw 'Downloader failed to start' }
+    Start-Sleep -Seconds 2
+    if ($loader.HasExited) { throw 'Downloader crashed' }
+} finally {
+    if (!$loader.HasExited) { $loader.Kill(); $loader.WaitForExit() }
+    $loader.Dispose()
+}
+Write-Host 'Standalone downloader startup OK'
 Test-LauncherWindow $portable
 Invoke-SetupCheck $setup "/DIR=`"$installed`""
 Test-LauncherWindow $installed

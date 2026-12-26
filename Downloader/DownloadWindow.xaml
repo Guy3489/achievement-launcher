@@ -1,0 +1,64 @@
+<Window x:Class="LauncherDownload.DownloadWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Achievement Launcher • Загрузка" Width="560" Height="364"
+ ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" Background="#121417"
+ Foreground="#F0F2F5" FontFamily="Segoe UI" UseLayoutRounding="True"
+ Loaded="StartCheck" Closing="WindowClosing">
+  <Window.Resources>
+    <Style TargetType="Button">
+      <Setter Property="Background" Value="#282D35"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="MinWidth" Value="106"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Padding" Value="16,10"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border CornerRadius="7" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Opacity" Value="0.84"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Grid Margin="28,22">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="58"/><RowDefinition Height="*"/><RowDefinition Height="40"/>
+    </Grid.RowDefinitions>
+    <DockPanel>
+      <Border Width="46" Height="46" CornerRadius="12" Background="#1B2C46" VerticalAlignment="Center">
+        <Path Data="M8,3 L24,3 L24,12 C24,23 8,23 8,12 Z M8,6 H3 Q3,15 9,15 M24,6 H29 Q29,15 23,15 M16,20 V26 M10,27 H22"
+         Stroke="#71A8FF" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeEndLineCap="Round"
+         HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" Width="26"/>
+      </Border>
+      <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+        <TextBlock Text="Achievement Launcher" FontSize="21" FontWeight="SemiBold"/>
+        <TextBlock Text="Guy3489   /   Windows x64" FontSize="12" Foreground="#9BA9BD" Margin="0,3,0,0"/>
+      </StackPanel>
+    </DockPanel>
+    <Border Grid.Row="1" Background="#1C2026" CornerRadius="10" Padding="18,15" Margin="0,16,0,18">
+      <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <DockPanel>
+          <TextBlock x:Name="Percent" DockPanel.Dock="Right" FontSize="14" Foreground="#8CB9FF" FontWeight="SemiBold"/>
+          <TextBlock x:Name="Heading" Text="Проверяем версию…" FontSize="15" FontWeight="SemiBold"/>
+        </DockPanel>
+        <ProgressBar x:Name="Bar" Grid.Row="1" Margin="0,15,0,12" Height="6" Background="#343C49" Foreground="#3B82F6" BorderThickness="0" IsIndeterminate="True"/>
+        <TextBlock x:Name="Detail" Grid.Row="2" FontSize="13" Foreground="#BBC6D7" TextWrapping="Wrap" Text="Получаем сведения о релизе с GitHub."/>
+      </Grid>
+    </Border>
+    <DockPanel Grid.Row="2" LastChildFill="False">
+      <Button x:Name="Primary" DockPanel.Dock="Right" Content="Скачать" IsDefault="True" IsEnabled="False" Background="#2563CF" Click="PrimaryClick"/>
+      <Button x:Name="Secondary" DockPanel.Dock="Right" Margin="0,0,10,0" Content="Отмена" Click="SecondaryClick"/>
+      <TextBlock VerticalAlignment="Center" Foreground="#93A0B4" FontSize="12" Text="GitHub Releases"/>
+    </DockPanel>
+  </Grid>
+</Window>

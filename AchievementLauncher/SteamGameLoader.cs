@@ -138,7 +138,7 @@ namespace AchievementLauncher
 
         static SteamGameLoader()
         {
-            Directory.CreateDirectory(CacheDir);
+            try { Directory.CreateDirectory(CacheDir); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36");
             _steamPath = GetSteamPath();
@@ -156,234 +156,104 @@ namespace AchievementLauncher
         /// <summary>
         /// Returns all Steam library steamapps directories, including secondary libraries.
         /// </summary>
-        private static List<string> GetSteamAppsDirectories()
+        internal static List<string> GetSteamAppsDirectories(string? root)
         {
             var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (string.IsNullOrWhiteSpace(_steamPath)) return result.ToList();
+            if (string.IsNullOrWhiteSpace(root)) return result.ToList();
 
-            try
+            string main = Path.Combine(root, "steamapps");
+            if (Directory.Exists(main)) result.Add(main);
+            foreach (string folder in new[] { main, Path.Combine(root, "config") })
             {
-                string mainSteamApps = Path.GetFullPath(Path.Combine(_steamPath, "steamapps"));
-                if (Directory.Exists(mainSteamApps)) result.Add(mainSteamApps);
-
-                string libraryFoldersPath = Path.Combine(mainSteamApps, "libraryfolders.vdf");
-                if (File.Exists(libraryFoldersPath))
+                string vdf = Path.Combine(folder, "libraryfolders.vdf");
+                if (!File.Exists(vdf)) continue;
+                try
                 {
-                    string content = File.ReadAllText(libraryFoldersPath);
-                    foreach (Match match in Regex.Matches(content, "\"path\"\\s+\"([^\"]+)\""))
+                    // Older library files use numeric keys. Ignore numeric app sizes.
+                    foreach (Match m in Regex.Matches(File.ReadAllText(vdf),
+                        @"""(?:path|\d+)""\s+""([^""]+)""", RegexOptions.IgnoreCase))
                     {
-                        string libraryRoot = match.Groups[1].Value.Replace(@"\\", @"\");
-                        string steamApps = Path.GetFullPath(Path.Combine(libraryRoot, "steamapps"));
-                        if (Directory.Exists(steamApps)) result.Add(steamApps);
+                        string path = m.Groups[1].Value.Replace(@"\\", @"\");
+                        if (!Path.IsPathFullyQualified(path)) continue;
+                        try
+                        {
+                            string dir = Path.GetFullPath(Path.Combine(path, "steamapps"));
+                            if (Directory.Exists(dir)) result.Add(dir);
+                        }
+                        catch (ArgumentException) { }
+                        catch (IOException) { }
                     }
                 }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
             }
-            catch { }
-
             return result.ToList();
         }
 
-        /// <summary>
-        /// Resolves an AppID to its Steam common install directory using appmanifest files.
-        /// Returns null when no manifest/install directory can be found.
-        /// </summary>
+        internal static string? ResolveManifestDirectory(string steamApps, string manifest)
+        {
+            var state = Regex.Match(manifest, @"""StateFlags""\s+""([^""]*)""", RegexOptions.IgnoreCase);
+            if (state.Success && (!uint.TryParse(state.Groups[1].Value, out uint flags) || (flags & 4u) == 0))
+                return null;
+
+            var dir = Regex.Match(manifest, @"""installdir""\s+""([^""]+)""", RegexOptions.IgnoreCase);
+            if (!dir.Success) return null;
+            string common = Path.GetFullPath(Path.Combine(steamApps, "common")) + Path.DirectorySeparatorChar;
+            string full = Path.GetFullPath(Path.Combine(common, dir.Groups[1].Value));
+            if (!full.StartsWith(common, StringComparison.OrdinalIgnoreCase) || full.Length <= common.Length)
+                return null;
+            return Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any() ? full : null;
+        }
+
+        public static bool IsManifestInstalled(string manifest, string steamApps)
+        {
+            if (!File.Exists(manifest)) return false;
+            try { return ResolveManifestDirectory(steamApps, File.ReadAllText(manifest)) != null; }
+            catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException) { return false; }
+        }
+
         public static string? GetInstallDirectory(uint appId)
         {
-            if (appId == 0) return null;
-
-            foreach (string steamApps in GetSteamAppsDirectories())
+            foreach (string dir in GetSteamAppsDirectories(_steamPath))
             {
-                string manifestPath = Path.Combine(steamApps, $"appmanifest_{appId}.acf");
-                if (!File.Exists(manifestPath)) continue;
-
+                string file = Path.Combine(dir, $"appmanifest_{appId}.acf");
+                if (!File.Exists(file)) continue;
                 try
                 {
-                    string manifest = File.ReadAllText(manifestPath);
-                    Match installDirMatch = Regex.Match(
-                        manifest,
-                        "\"installdir\"\\s+\"([^\"]+)\"",
-                        RegexOptions.IgnoreCase);
-
-                    if (!installDirMatch.Success) continue;
-
-                    string installDirectory = Path.GetFullPath(Path.Combine(steamApps, "common", installDirMatch.Groups[1].Value));
-                    if (Directory.Exists(installDirectory)) return installDirectory;
+                    var path = ResolveManifestDirectory(dir, File.ReadAllText(file));
+                    if (path != null) return path;
                 }
-                catch { }
+                catch (IOException) { }
+                catch (ArgumentException) { }
+                catch (UnauthorizedAccessException) { }
             }
-
             return null;
-        }
-
-        /// <summary>String AppID overload for callers that keep IDs as text.</summary>
-        public static string? GetInstallDirectory(string appId)
-        {
-            return uint.TryParse(appId, out uint parsed) ? GetInstallDirectory(parsed) : null;
-        }
-
-        /// <summary>Convenience overload for SteamGame callers.</summary>
-        public static string? GetInstallDirectory(SteamGame? game)
-        {
-            return game == null ? null : GetInstallDirectory(game.AppId);
-        }
-
-        /// <summary>
-        /// Checks that a game's install folder exists and contains top-level entries.
-        /// A shallow enumeration avoids recursively scanning every game file.
-        /// </summary>
-        public static bool IsManifestInstalled(string? installDirectory)
-        {
-            if (string.IsNullOrWhiteSpace(installDirectory)) return false;
-
-            // Also accept an AppID string for compatibility with callers passing IDs.
-            if (!Directory.Exists(installDirectory) && uint.TryParse(installDirectory, out uint appId))
-                installDirectory = GetInstallDirectory(appId);
-
-            if (string.IsNullOrWhiteSpace(installDirectory) || !Directory.Exists(installDirectory))
-                return false;
-
-            try
-            {
-                return Directory.EnumerateFileSystemEntries(installDirectory).Any();
-            }
-            catch { return false; }
-        }
-
-        public static bool IsManifestInstalled(uint appId)
-        {
-            return IsManifestInstalled(GetInstallDirectory(appId));
-        }
-
-        /// <summary>
-        /// Compatibility overload used by MainWindow code that already has an AppID
-        /// and a candidate directory. The directory may be the game's install folder,
-        /// a Steam library root, or its steamapps folder.
-        /// </summary>
-        public static bool IsManifestInstalled(uint appId, string? directory)
-        {
-            return IsManifestInstalledWithContext(appId, directory);
-        }
-
-        /// <summary>Same as the two-argument overload, with parameters reversed.</summary>
-        public static bool IsManifestInstalled(string? directory, uint appId)
-        {
-            return IsManifestInstalledWithContext(appId, directory);
-        }
-
-        /// <summary>Compatibility overload for callers that store AppIDs as Int32.</summary>
-        public static bool IsManifestInstalled(int appId, string? directory)
-        {
-            return appId > 0 && IsManifestInstalledWithContext((uint)appId, directory);
-        }
-
-        /// <summary>Compatibility overload for callers that store AppIDs as text.</summary>
-        public static bool IsManifestInstalled(string? first, string? second)
-        {
-            // Accept both (AppID, directory) and (directory, AppID).
-            if (uint.TryParse(first, out uint firstId))
-                return IsManifestInstalledWithContext(firstId, second);
-            if (uint.TryParse(second, out uint secondId))
-                return IsManifestInstalledWithContext(secondId, first);
-            return false;
-        }
-
-        /// <summary>
-        /// Last-resort compatibility overload. It allows older call sites with a
-        /// different numeric AppID type to compile while still resolving the values.
-        /// </summary>
-        public static bool IsManifestInstalled(object? first, object? second)
-        {
-            uint? appId = TryGetAppId(first) ?? TryGetAppId(second);
-            string? directory = TryGetDirectory(first) ?? TryGetDirectory(second);
-
-            if (appId.HasValue)
-                return IsManifestInstalledWithContext(appId.Value, directory);
-
-            return directory != null && IsManifestInstalled(directory);
-        }
-
-        public static bool IsManifestInstalled(SteamGame? game)
-        {
-            return game != null && IsManifestInstalled(game.AppId);
-        }
-
-        private static uint? TryGetAppId(object? value)
-        {
-            if (value == null) return null;
-            if (value is SteamGame game) return game.AppId > 0 ? game.AppId : null;
-            if (value is uint uintId) return uintId > 0 ? uintId : null;
-            if (value is int intId) return intId > 0 ? (uint)intId : null;
-            if (value is long longId && longId > 0 && longId <= uint.MaxValue) return (uint)longId;
-            if (value is string text && uint.TryParse(text, out uint parsed)) return parsed;
-            return null;
-        }
-
-        private static string? TryGetDirectory(object? value)
-        {
-            if (value is DirectoryInfo directoryInfo) return directoryInfo.FullName;
-            if (value is string text && !uint.TryParse(text, out _)) return text;
-            return null;
-        }
-
-        private static bool IsManifestInstalledWithContext(uint appId, string? candidateDirectory)
-        {
-            if (!string.IsNullOrWhiteSpace(candidateDirectory))
-            {
-                try
-                {
-                    string candidate = Path.GetFullPath(candidateDirectory);
-
-                    bool isSteamAppsDirectory = Path.GetFileName(candidate).Equals(
-                        "steamapps", StringComparison.OrdinalIgnoreCase);
-                    string nestedSteamApps = Path.Combine(candidate, "steamapps");
-                    bool containsSteamAppsDirectory = Directory.Exists(nestedSteamApps);
-                    string manifestInCandidate = Path.Combine(candidate, $"appmanifest_{appId}.acf");
-                    bool hasManifestInCandidate = File.Exists(manifestInCandidate);
-
-                    // If the caller passed an actual game install folder (rather than a
-                    // Steam library root), checking its top-level contents is sufficient.
-                    if (!isSteamAppsDirectory && !containsSteamAppsDirectory &&
-                        !hasManifestInCandidate && IsDirectoryNonEmpty(candidate))
-                        return true;
-
-                    // Or it may be a Steam library root / steamapps directory.
-                    string steamApps = isSteamAppsDirectory
-                        ? candidate
-                        : containsSteamAppsDirectory ? nestedSteamApps : candidate;
-
-                    string manifestPath = Path.Combine(steamApps, $"appmanifest_{appId}.acf");
-                    if (File.Exists(manifestPath))
-                    {
-                        string manifest = File.ReadAllText(manifestPath);
-                        Match installDirMatch = Regex.Match(manifest,
-                            @"""installdir""\s+""([^""]+)""",
-                            RegexOptions.IgnoreCase);
-
-                        if (installDirMatch.Success)
-                        {
-                            string gameDirectory = Path.Combine(steamApps, "common", installDirMatch.Groups[1].Value);
-                            if (IsDirectoryNonEmpty(gameDirectory)) return true;
-                        }
-                    }
-                }
-                catch { }
-            }
-
-            // Use all Steam libraries discovered from libraryfolders.vdf as fallback.
-            return IsManifestInstalled(GetInstallDirectory(appId));
-        }
-
-        private static bool IsDirectoryNonEmpty(string? directory)
-        {
-            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory)) return false;
-            try { return Directory.EnumerateFileSystemEntries(directory).Any(); }
-            catch { return false; }
         }
 
         public static string? GetSteamPath()
         {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam");
-            return key?.GetValue("SteamPath")?.ToString();
+            foreach (var hive in new[] { RegistryHive.CurrentUser, RegistryHive.LocalMachine })
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var registry = RegistryKey.OpenBaseKey(hive, view);
+                    using var key = registry.OpenSubKey(@"Software\Valve\Steam");
+                    foreach (string value in new[] { "SteamPath", "InstallPath" })
+                    {
+                        string? root = (key?.GetValue(value) as string)?.Trim().Trim('"');
+                        if (!string.IsNullOrEmpty(root) && Directory.Exists(Path.Combine(root, "steamapps")))
+                            return root;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+            }
+            foreach (var folder in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles })
+            {
+                string root = Path.Combine(Environment.GetFolderPath(folder), "Steam");
+                if (Directory.Exists(Path.Combine(root, "steamapps"))) return root;
+            }
+            return null;
         }
 
         private const ulong SteamId64Base = 76561197960265728UL;
@@ -421,7 +291,7 @@ namespace AchievementLauncher
             {
                 string accountId = (id64 - SteamId64Base).ToString();
                 string candidate = Path.Combine(userdata, accountId, "config", "localconfig.vdf");
-                if (File.Exists(candidate)) return candidate;
+                return File.Exists(candidate) ? candidate : null;
             }
 
             try
@@ -435,9 +305,8 @@ namespace AchievementLauncher
             catch { return null; }
         }
 
-        private static bool IsForeignOwner(string ownerSteamId)
+        private static bool IsForeignOwner(string ownerSteamId, string? activeId)
         {
-            string? activeId = GetActiveSteamId64();
             return !string.IsNullOrWhiteSpace(ownerSteamId) &&
                    !string.IsNullOrWhiteSpace(activeId) &&
                    !string.Equals(ownerSteamId, activeId, StringComparison.Ordinal);
@@ -541,28 +410,9 @@ namespace AchievementLauncher
             var gamesById = new Dictionary<uint, SteamGame>();
             if (string.IsNullOrEmpty(_steamPath)) return new List<SteamGame>();
 
-            var libraryPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            {
-                Path.GetFullPath(Path.Combine(_steamPath, "steamapps"))
-            };
+            var libraryPaths = GetSteamAppsDirectories(_steamPath);
+            string? activeId = GetActiveSteamId64();
 
-            string vdfPath = Path.Combine(_steamPath, "steamapps", "libraryfolders.vdf");
-            if (File.Exists(vdfPath))
-            {
-                try
-                {
-                    string content = File.ReadAllText(vdfPath);
-                    var matches = Regex.Matches(content, "\"path\"\\s+\"([^\"]+)\"");
-                    foreach (Match match in matches)
-                    {
-                        string path = match.Groups[1].Value.Replace(@"\\", @"\");
-                        string steamapps = Path.GetFullPath(Path.Combine(path, "steamapps"));
-                        if (Directory.Exists(steamapps))
-                            libraryPaths.Add(steamapps);
-                    }
-                }
-                catch { }
-            }
 
             foreach (string lib in libraryPaths)
             {
@@ -583,21 +433,9 @@ namespace AchievementLauncher
                         if (IgnoredAppIds.Contains(appId)) continue;
 
                         Match nameMatch = Regex.Match(text, "\"name\"\\s+\"([^\"]+)\"");
-                        Match stateMatch = Regex.Match(text, "\"StateFlags\"\\s+\"(\\d+)\"", RegexOptions.IgnoreCase);
                         Match ownerMatch = Regex.Match(text, "\"LastOwner\"\\s+\"(\\d{17})\"", RegexOptions.IgnoreCase);
 
-                        bool isInstalled;
-                        if (stateMatch.Success && uint.TryParse(stateMatch.Groups[1].Value, out uint stateFlags))
-                        {
-                            isInstalled = (stateFlags & 4u) != 0;
-                        }
-                        else
-                        {
-                            Match installDirMatch = Regex.Match(text,
-                                "\"installdir\"\\s+\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                            isInstalled = installDirMatch.Success &&
-                                Directory.Exists(Path.Combine(lib, "common", installDirMatch.Groups[1].Value));
-                        }
+                        bool isInstalled = ResolveManifestDirectory(lib, text) != null;
 
                         string ownerSteamId = ownerMatch.Success ? ownerMatch.Groups[1].Value : string.Empty;
                         string name = nameMatch.Success
@@ -611,7 +449,7 @@ namespace AchievementLauncher
                             existing.IsInstalled |= isInstalled;
                             if (string.IsNullOrWhiteSpace(existing.OwnerSteamId) && !string.IsNullOrWhiteSpace(ownerSteamId))
                                 existing.OwnerSteamId = ownerSteamId;
-                            existing.IsFromOtherAccount |= IsForeignOwner(ownerSteamId);
+                            existing.IsFromOtherAccount |= IsForeignOwner(ownerSteamId, activeId);
 
                             if (IsPlaceholderName(existing.Name) && !IsPlaceholderName(name))
                                 existing.Name = name;
@@ -625,7 +463,7 @@ namespace AchievementLauncher
                                 HeaderImageUrl = GetDirectHeaderUrl(appId),
                                 IsInstalled = isInstalled,
                                 OwnerSteamId = ownerSteamId,
-                                IsFromOtherAccount = IsForeignOwner(ownerSteamId),
+                                IsFromOtherAccount = IsForeignOwner(ownerSteamId, activeId),
                                 IsValidGame = true
                             };
                         }
@@ -657,6 +495,7 @@ namespace AchievementLauncher
         public static List<SteamGame> LoadAllLibraryGames()
         {
             var gamesById = LoadInstalledGames().ToDictionary(g => g.AppId);
+            var manifestIds = gamesById.Keys.ToHashSet();
             if (string.IsNullOrEmpty(_steamPath)) return gamesById.Values.ToList();
 
             string? activeConfigPath = GetActiveLocalConfigPath();
@@ -676,12 +515,8 @@ namespace AchievementLauncher
                         if (braceStart >= 0)
                         {
                             string appsBlock = ExtractBalancedBlock(content, braceStart);
-                            MatchCollection idMatches = Regex.Matches(appsBlock,
-                                "^\\s*\"(\\d{2,9})\"\\s*\\{", RegexOptions.Multiline);
-
-                            foreach (Match match in idMatches)
+                            foreach (uint appId in ReadAppIds(appsBlock))
                             {
-                                if (!uint.TryParse(match.Groups[1].Value, out uint appId)) continue;
                                 if (appId < 10 || IgnoredAppIds.Contains(appId) || gamesById.ContainsKey(appId)) continue;
 
                                 gamesById[appId] = new SteamGame
@@ -702,6 +537,7 @@ namespace AchievementLauncher
             var invalidIds = new List<uint>();
             foreach (SteamGame game in gamesById.Values)
             {
+                if (manifestIds.Contains(game.AppId)) continue;
                 CachedGameMetadata? cached = LoadCachedMetadata(game.AppId);
                 if (cached == null) continue;
 
@@ -720,6 +556,32 @@ namespace AchievementLauncher
                 gamesById.Remove(id);
 
             return gamesById.Values.Where(g => g.IsValidGame).OrderBy(g => g.Name).ToList();
+        }
+
+        // Only direct children of Steam/apps are app IDs. Nested numeric keys
+        // (e.g. controller profiles) must not create placeholder games.
+        internal static IEnumerable<uint> ReadAppIds(string appsBlock)
+        {
+            int depth = 0;
+            uint? pending = null;
+            foreach (Match token in Regex.Matches(appsBlock, @"//[^\r\n]*|""(?:\\.|[^""\\])*""|[{}]"))
+            {
+                string value = token.Value;
+                if (value.StartsWith("//", StringComparison.Ordinal)) continue;
+                if (value == "{")
+                {
+                    if (depth == 1 && pending.HasValue) yield return pending.Value;
+                    depth++;
+                    pending = null;
+                }
+                else if (value == "}")
+                {
+                    if (--depth <= 0) yield break;
+                    pending = null;
+                }
+                else if (depth == 1)
+                    pending = uint.TryParse(value.AsSpan(1, value.Length - 2), out uint id) ? id : null;
+            }
         }
 
         private static string ExtractBalancedBlock(string text, int startBraceIndex)

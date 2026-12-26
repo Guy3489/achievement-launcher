@@ -3,168 +3,140 @@ using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace AchievementLauncher.Services;
 
 public sealed record UpdateCheckResult(
-    bool HasUpdate,
-    string CurrentVersion,
-    string LatestVersion,
-    string? DownloadUrl,
-    string? AssetName,
-    string? ReleaseNotes);
+    bool HasUpdate, string CurrentVersion, string LatestVersion, string? ReleaseNotes,
+    string? DownloadUrl = null, long Size = 0, string? Sha256 = null);
 
 public sealed class GitHubUpdateService
 {
-    private const string Owner = "Guy3489";
-    private const string Repo = "achievement-launcher";
-
+    internal const string Installer = "AchievementLauncher-Setup-win-x64.exe";
+    private const string Repo = "Guy3489/achievement-launcher";
+    private const long MaxBytes = 512L * 1024 * 1024;
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
     {
-        var client = new HttpClient();
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
         client.DefaultRequestHeaders.UserAgent.Add(
             new ProductInfoHeaderValue("AchievementLauncher", GetCurrentVersion()));
-        client.DefaultRequestHeaders.Accept.Add(
-            new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;
     }
 
     public static string GetCurrentVersion()
     {
         var ver = Assembly.GetExecutingAssembly().GetName().Version;
-        return ver is null ? "1.0.0" : $"{ver.Major}.{ver.Minor}.{ver.Build}";
+        return ver?.ToString(3) ?? "1.0.0";
     }
+
     public async Task<UpdateCheckResult> CheckForUpdateAsync(CancellationToken ct = default)
     {
-        var current = GetCurrentVersion();
-        var url = $"https://api.github.com/repos/{Owner}/{Repo}/releases/latest";
+        using var resp = await Http.GetAsync($"https://api.github.com/repos/{Repo}/releases/latest", ct);
+        resp.EnsureSuccessStatusCode();
+        return ParseRelease(await resp.Content.ReadAsStringAsync(ct), GetCurrentVersion());
+    }
 
-        using var resp = await Http.GetAsync(url, ct);
-        var rawText = await resp.Content.ReadAsStringAsync(ct);
+    private static Version ParseVersion(string value)
+    {
+        if (!Version.TryParse(value, out var version))
+            throw new InvalidDataException("Некорректная версия релиза GitHub.");
+        return new Version(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
+    }
 
-        if (!resp.IsSuccessStatusCode)
-        {
-            var snippet = rawText.Length > 200 ? rawText[..200] : rawText;
-            throw new HttpRequestException($"GitHub API вернул {(int)resp.StatusCode} ({resp.ReasonPhrase}): {snippet}");
-        }
-
-        var trimmed = rawText.TrimStart();
-        if (trimmed.StartsWith('<'))
-        {
-            var snippet = trimmed.Length > 200 ? trimmed[..200] : trimmed;
-            throw new HttpRequestException($"GitHub API вернул HTML вместо JSON: {snippet}");
-        }
-
-        using var doc = JsonDocument.Parse(rawText);
+    internal static UpdateCheckResult ParseRelease(string json, string current)
+    {
+        using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
+        string tag = root.GetProperty("tag_name").GetString() ?? "";
+        string latest = tag.TrimStart('v', 'V');
+        if (tag != latest && tag.Length != latest.Length + 1)
+            throw new InvalidDataException("Некорректный тег GitHub.");
+        if (ParseVersion(latest) <= ParseVersion(current))
+            return new(false, current, latest, null);
 
-        var rawTag = root.TryGetProperty("tag_name", out var tagProp) ? tagProp.GetString() ?? "" : "";
-        var latestClean = rawTag.TrimStart('v', 'V');
-        var notes = root.TryGetProperty("body", out var bodyProp) ? bodyProp.GetString() : null;
-
-        string? downloadUrl = null;
-        string? assetName = null;
-
+        string? notes = root.TryGetProperty("body", out var body) ? body.GetString() : null;
+        string url = $"https://github.com/{Repo}/releases/download/{tag}/{Installer}";
         if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assets.EnumerateArray())
             {
-                var name = asset.TryGetProperty("name", out var n) ? n.GetString() : null;
-                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (asset.GetProperty("name").GetString() != Installer ||
+                    asset.GetProperty("browser_download_url").GetString() != url) continue;
 
-                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
-                    name.Contains("Setup", StringComparison.OrdinalIgnoreCase))
-                {
-                    assetName = name;
-                    downloadUrl = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() : null;
-                    break;
-                }
+                long size = asset.GetProperty("size").GetInt64();
+                string? digest = asset.TryGetProperty("digest", out var d) ? d.GetString() : null;
+                if (size is < 2 or > MaxBytes || digest is not { Length: 71 } ||
+                    !digest.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ||
+                    !digest[7..].All(Uri.IsHexDigit))
+                    throw new InvalidDataException("GitHub не вернул размер или SHA-256 установщика.");
+                return new(true, current, latest, notes, url, size, digest[7..]);
             }
         }
-
-        var hasUpdate = Version.TryParse(NormalizeVersion(current), out var curVer) &&
-                        Version.TryParse(NormalizeVersion(latestClean), out var latVer) &&
-                        latVer > curVer &&
-                        !string.IsNullOrWhiteSpace(downloadUrl);
-
-        return new UpdateCheckResult(hasUpdate, current, latestClean, downloadUrl, assetName, notes);
+        throw new InvalidDataException($"Для версии {latest} пока нет установщика Windows x64.");
     }
 
-    public async Task<string> DownloadInstallerAsync(
-        string downloadUrl,
-        string assetName,
-        IProgress<int>? progress = null,
-        CancellationToken ct = default)
+    public async Task<string> DownloadInstallerAsync(UpdateCheckResult release,
+        IProgress<int>? progress, CancellationToken ct)
     {
-        var targetPath = Path.Combine(Path.GetTempPath(), "AchievementLauncherUpdates", assetName);
-        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-
-        using var resp = await Http.GetAsync(downloadUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromMinutes(15));
+        using var resp = await Http.GetAsync(release.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, limit.Token);
         resp.EnsureSuccessStatusCode();
-
-        var totalBytes = resp.Content.Headers.ContentLength ?? -1L;
-        await using var input = await resp.Content.ReadAsStreamAsync(ct);
-        await using var output = File.Create(targetPath);
-
-        var buffer = new byte[81920];
-        long readTotal = 0;
-        int read;
-        while ((read = await input.ReadAsync(buffer, ct)) > 0)
-        {
-            await output.WriteAsync(buffer.AsMemory(0, read), ct);
-            readTotal += read;
-            if (totalBytes > 0)
-                progress?.Report((int)(readTotal * 100 / totalBytes));
-        }
-
-        return targetPath;
+        if (resp.Content.Headers.ContentLength is long length && length != release.Size)
+            throw new InvalidDataException("Размер установщика отличается от указанного в релизе.");
+        await using var input = await resp.Content.ReadAsStreamAsync(limit.Token);
+        return await SaveVerifiedAsync(input, release, progress, limit.Token).ConfigureAwait(false);
     }
 
-    public static void LaunchInstallerAndExit(string installerPath)
+    internal static async Task<string> SaveVerifiedAsync(Stream input, UpdateCheckResult release,
+        IProgress<int>? progress, CancellationToken ct)
     {
-        string logPath = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AchievementLauncher",
-            "installer-launch.log");
-
+        var dir = Directory.CreateTempSubdirectory("AchievementLauncher-");
+        string target = Path.Combine(dir.FullName, Installer);
+        string partial = target + ".part";
         try
         {
-            System.IO.Directory.CreateDirectory(
-                System.IO.Path.GetDirectoryName(logPath)!);
-
-            System.IO.File.AppendAllText(
-                logPath,
-                $"ВЫЗОВ: {DateTime.Now:O}\n" +
-                $"Путь установщика: {installerPath}\n" +
-                $"Стек вызовов:\n" +
-                new System.Diagnostics.StackTrace(1, true) +
-                "\n-------------------------\n");
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            await using (var output = new FileStream(partial, FileMode.CreateNew, FileAccess.Write,
+                FileShare.None, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                byte[] buffer = new byte[81920];
+                long total = 0;
+                int previous = -1;
+                int count;
+                while ((count = await input.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    total += count;
+                    if (total > release.Size) throw new InvalidDataException("Превышен размер файла.");
+                    hash.AppendData(buffer, 0, count);
+                    await output.WriteAsync(buffer.AsMemory(0, count), ct).ConfigureAwait(false);
+                    int percent = (int)(total * 99 / release.Size);
+                    if (percent != previous) progress?.Report(previous = percent);
+                }
+                if (total != release.Size ||
+                    !string.Equals(Convert.ToHexString(hash.GetHashAndReset()), release.Sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Файл повреждён или загружен не полностью. Повторите загрузку.");
+            }
+            ct.ThrowIfCancellationRequested();
+            File.Move(partial, target);
+            progress?.Report(100);
+            return target;
         }
         catch
         {
+            try { File.Delete(partial); dir.Delete(); } catch (IOException) { }
+            throw;
         }
-
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = installerPath,
-            UseShellExecute = true
-        });
-
-        System.Windows.Application.Current.Shutdown();
     }
 
-    private static string NormalizeVersion(string v)
+    public static void LaunchInstallerAndExit(string path)
     {
-        var parts = v.Split('-', 2)[0].Split('.');
-        return parts.Length switch
-        {
-            1 => $"{parts[0]}.0.0.0",
-            2 => $"{parts[0]}.{parts[1]}.0.0",
-            3 => $"{parts[0]}.{parts[1]}.{parts[2]}.0",
-            _ => v
-        };
+        using var process = Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true })
+            ?? throw new InvalidOperationException("Не удалось запустить установщик.");
+        System.Windows.Application.Current.Shutdown();
     }
 }

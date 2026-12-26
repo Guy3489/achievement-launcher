@@ -21,9 +21,6 @@
     </None>
   </ItemGroup>
   <ItemGroup>
-    <None Update="ReleaseVideoPlayer.html">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
+    <EmbeddedResource Include="ReleaseVideoPlayer.html" LogicalName="ReleaseVideoPlayer.html" />
   </ItemGroup>
 </Project>

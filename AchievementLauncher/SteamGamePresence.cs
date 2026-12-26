@@ -3,10 +3,8 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.Win32;
 
 namespace AchievementLauncher;
 
@@ -132,38 +130,6 @@ public sealed class SteamGamePresence
         }
     }
 
-    private static List<string> DiscoverSteamAppsDirectories()
-    {
-        var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        if (!OperatingSystem.IsWindows())
-            return new List<string>();
-
-        string? steamPath = Registry.GetValue(
-            @"HKEY_CURRENT_USER\Software\Valve\Steam",
-            "SteamPath",
-            null) as string;
-
-        if (string.IsNullOrWhiteSpace(steamPath))
-            return new List<string>();
-
-        string rootApps = Path.Combine(steamPath, "steamapps");
-        if (Directory.Exists(rootApps))
-            dirs.Add(rootApps);
-
-        string libraryVdf = Path.Combine(rootApps, "libraryfolders.vdf");
-        if (File.Exists(libraryVdf))
-        {
-            string content = File.ReadAllText(libraryVdf);
-            foreach (Match match in Regex.Matches(content, @"""path""\s+""([^""]+)"""))
-            {
-                string path = match.Groups[1].Value.Replace(@"\\", @"\");
-                string appsDir = Path.Combine(path, "steamapps");
-                if (Directory.Exists(appsDir))
-                    dirs.Add(appsDir);
-            }
-        }
-
-        return dirs.ToList();
-    }
+    private static List<string> DiscoverSteamAppsDirectories() =>
+        SteamGameLoader.GetSteamAppsDirectories(SteamGameLoader.GetSteamPath());
 }

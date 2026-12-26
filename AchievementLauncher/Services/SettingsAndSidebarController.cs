@@ -186,7 +186,7 @@ public static class AppSettingsStore
         Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AchievementLauncher",
-            "settings.json");
+            "webview-settings.json");
 
     public static AppSettings Load()
     {
@@ -196,7 +196,7 @@ public static class AppSettingsStore
             {
                 var json = File.ReadAllText(SettingsPath);
                 var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions);
-                if (loaded != null)
+                if (loaded?.General != null && loaded.Discussions != null)
                     return loaded;
             }
         }
@@ -208,15 +208,6 @@ public static class AppSettingsStore
         return new AppSettings();
     }
 
-    public static void Save(AppSettings settings)
-    {
-        var dir = Path.GetDirectoryName(SettingsPath);
-        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-            Directory.CreateDirectory(dir);
-
-        var json = JsonSerializer.Serialize(settings, JsonOptions);
-        File.WriteAllText(SettingsPath, json);
-    }
 }
 
 #endregion
@@ -284,57 +275,3 @@ public static class WebView2Optimizer
 
 #endregion
 
-#region Скрытие боковой панели по клавише Tab
-
-public static class SidebarTabController
-{
-    public static void ApplyState(
-        FrameworkElement sidebar,
-        ColumnDefinition? sidebarColumn,
-        AppSettings settings,
-        double expandedWidth = 280)
-    {
-        if (settings?.General == null) return;
-        bool collapsed = settings.General.IsSidebarCollapsed;
-
-        if (sidebar != null) sidebar.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
-        if (sidebarColumn != null)
-        {
-            sidebarColumn.Width = collapsed ? new GridLength(0) : new GridLength(expandedWidth);
-        }
-    }
-
-    /// <summary>
-    /// Вызывать из MainWindow.PreviewKeyDown.
-    /// Не перехватывает Tab, когда фокус находится в поле ввода текста.
-    /// </summary>
-    public static bool HandlePreviewKeyDown(
-        KeyEventArgs e,
-        FrameworkElement sidebar,
-        ColumnDefinition? sidebarColumn,
-        AppSettings settings,
-        double expandedWidth = 280,
-        bool saveImmediately = true)
-    {
-        if (!settings.General.ToggleSidebarWithTab)
-            return false;
-
-        if (e.Key != Key.Tab || Keyboard.Modifiers != ModifierKeys.None)
-            return false;
-
-        // Не ломаем обычный ввод текста в поиске и полях настроек
-        if (Keyboard.FocusedElement is TextBoxBase || Keyboard.FocusedElement is PasswordBox)
-            return false;
-
-        settings.General.IsSidebarCollapsed = !settings.General.IsSidebarCollapsed;
-        ApplyState(sidebar, sidebarColumn, settings, expandedWidth);
-
-        if (saveImmediately)
-            AppSettingsStore.Save(settings);
-
-        e.Handled = true;
-        return true;
-    }
-}
-
-#endregion

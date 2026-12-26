@@ -30,7 +30,7 @@ public static class PrivacyStorageService
             Entropy,
             DataProtectionScope.CurrentUser);
 
-        string tempPath = path + ".tmp";
+        string tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             File.WriteAllBytes(tempPath, protectedBytes);

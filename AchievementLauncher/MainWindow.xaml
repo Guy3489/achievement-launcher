@@ -1613,14 +1613,14 @@
 
 							<StackPanel Grid.Column="0">
 								<TextBlock Text="Текущая" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
-								<TextBlock x:Name="UpdateCurrentVersionText" Text="1.0.0" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
+								<TextBlock x:Name="UpdateCurrentVersionText" Text="—" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,2,0,0"/>
 							</StackPanel>
 
 							<TextBlock Grid.Column="1" Text="→" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource AccentGreen}" VerticalAlignment="Center" Margin="14,0"/>
 
 							<StackPanel Grid.Column="2" HorizontalAlignment="Right">
 								<TextBlock Text="Новая версия" FontSize="10.5" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Right"/>
-								<TextBlock x:Name="UpdateLatestVersionText" Text="1.0.2" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentGreen}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
+								<TextBlock x:Name="UpdateLatestVersionText" Text="—" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource AccentGreen}" HorizontalAlignment="Right" Margin="0,2,0,0"/>
 							</StackPanel>
 						</Grid>
 					</Border>

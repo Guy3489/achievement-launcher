@@ -18,3 +18,14 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet build AchievementLauncher.slnx -c Release
+      - name: Build installer and portable ZIP
+        run: ./AchievementLauncher/release.ps1
+      - name: Check Windows installation
+        run: ./tests/Windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

@@ -1,23 +1,44 @@
+﻿#ifndef PublishDir
+  #error Run AchievementLauncher\release.ps1 to prepare the installation files
+#endif
+#define Launcher "AchievementLauncher.exe"
+#define BuildVersion GetVersionNumbersString(PublishDir + "\" + Launcher)
+
 [Setup]
+AppId=Achievement Launcher
 AppName=Achievement Launcher
-AppVersion=1.0.0
+AppVersion={#BuildVersion}
+VersionInfoVersion={#BuildVersion}
 AppPublisher=Guy3489
+AppPublisherURL=https://github.com/Guy3489/achievement-launcher
 DefaultDirName={autopf}\AchievementLauncher
 DefaultGroupName=Achievement Launcher
-OutputDir=.\dist
+OutputDir=dist
 OutputBaseFilename=AchievementLauncher-Setup-win-x64
-Compression=lzma2
+Compression=lzma2/fast
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UninstallDisplayIcon={app}\AchievementLauncher.exe
+PrivilegesRequired=admin
+UsePreviousAppDir=yes
+CloseApplications=yes
+RestartApplications=no
+UninstallDisplayIcon={app}\{#Launcher}
+WizardStyle=modern
 
-[Files]
-Source: "AchievementLauncher\publish\win-x64\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{autoprograms}\Achievement Launcher"; Filename: "{app}\AchievementLauncher.exe"
-Name: "{autodesktop}\Achievement Launcher"; Filename: "{app}\AchievementLauncher.exe"; Tasks: desktopicon
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные ярлыки:"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Files]
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
+
+[Icons]
+Name: "{autoprograms}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"
+Name: "{autodesktop}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Achievement Launcher}"; Flags: postinstall nowait skipifsilent runasoriginaluser

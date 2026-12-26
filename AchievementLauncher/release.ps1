@@ -1,18 +1,47 @@
-﻿param([string]$Version="1.0.2.0",[string]$Configuration="Release",[string]$ProjectPath="",[switch]$PublishReleaseAssets,[switch]$CommitArtifactsToRepo)
-$ErrorActionPreference="Stop"
-if(-not(Get-Command git -ErrorAction SilentlyContinue)){throw "Не найден git."}
-if($PublishReleaseAssets -and -not(Get-Command gh -ErrorAction SilentlyContinue)){throw "Не найден gh (GitHub CLI)."}
-$repoRoot=(git rev-parse --show-toplevel 2>$null); if(-not $repoRoot){$repoRoot=(Get-Location).Path}
-Set-Location $repoRoot
-if([string]::IsNullOrWhiteSpace($ProjectPath)){$proj=Get-ChildItem -Path $repoRoot -Filter "*.csproj" -Recurse|Where-Object{$_.FullName -notmatch "\\(bin|obj)\\"}|Select-Object -First 1; if(-not $proj){throw "Не найден .csproj."}; $ProjectPath=$proj.FullName}
-if(Get-Command dotnet -ErrorAction SilentlyContinue){dotnet build $ProjectPath -c $Configuration -p:Version=$Version -p:AssemblyVersion=$Version -p:FileVersion=$Version}else{$vswhere="${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe";$msbuild=& $vswhere -latest -requires Microsoft.Component.MSBuild -find "MSBuild\**\Bin\MSBuild.exe"|Select-Object -First 1;if(-not $msbuild){throw "Не найден dotnet/MSBuild."};& $msbuild $ProjectPath /t:Restore,Build /p:Configuration=$Configuration /p:Version=$Version /p:AssemblyVersion=$Version /p:FileVersion=$Version}
-$projDir=Split-Path -Parent $ProjectPath
-$outDir=Get-ChildItem -Path (Join-Path $projDir "bin\$Configuration") -Directory -Recurse|Sort-Object LastWriteTime -Descending|Select-Object -First 1
-if(-not $outDir){$fallback=Join-Path $projDir "bin\$Configuration";if(-not(Test-Path $fallback)){throw "Не найдена папка сборки."};$outDir=Get-Item $fallback}
-$distDir=Join-Path $repoRoot "artifacts"; New-Item -ItemType Directory -Force -Path $distDir|Out-Null
-$zipPath=Join-Path $distDir "AchievementLauncher-v$Version.zip"; if(Test-Path $zipPath){Remove-Item $zipPath -Force}
-Compress-Archive -Path (Join-Path $outDir.FullName "*") -DestinationPath $zipPath -Force
-$tag="v$Version"
-if($CommitArtifactsToRepo){$targetDir=Join-Path $repoRoot "releases/$tag";New-Item -ItemType Directory -Force -Path $targetDir|Out-Null;Copy-Item -Path (Join-Path $outDir.FullName "*") -Destination $targetDir -Recurse -Force;git add "releases/$tag";git commit -m "Release $tag";git push}
-if($PublishReleaseAssets){git tag -f $tag;git push -f origin $tag;$exists=$false;try{gh release view $tag *> $null;$exists=$true}catch{$exists=$false};if($exists){gh release upload $tag $zipPath --clobber}else{gh release create $tag $zipPath --title "Release $tag" --notes "Build $Version"}}
-Write-Host "Готово: $zipPath" -ForegroundColor Green
+# Run in PowerShell 7 from any directory. Build only, never change tags or publish.
+[CmdletBinding()]
+param([string]$Compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$project = Join-Path $PSScriptRoot 'AchievementLauncher.csproj'
+$version = ([xml](Get-Content -Raw $project)).Project.PropertyGroup.Version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a three-part project version' }
+if (!(Test-Path -LiteralPath $Compiler)) {
+    $Compiler = (Get-Command ISCC.exe -ErrorAction Stop).Source
+}
+
+# Use a fresh directory, even when re-running the same build.
+$build = Join-Path $root "artifacts/$([guid]::NewGuid().ToString('N'))"
+$publish = Join-Path $build 'app'
+$dist = Join-Path $root 'dist'
+New-Item -ItemType Directory -Force -Path $publish, $dist | Out-Null
+try {
+    dotnet publish $project -c Release -r win-x64 --self-contained true -o $publish -p:DebugType=None -p:DebugSymbols=false -p:PublishTrimmed=false -p:SatelliteResourceLanguages=ru
+    if ($LASTEXITCODE) { throw 'dotnet publish failed' }
+    foreach ($file in @('AchievementLauncher.exe','AchievementLauncher.dll','AchievementLauncher.runtimeconfig.json',
+        'AchievementLauncher.deps.json','coreclr.dll','hostfxr.dll','PresentationFramework.dll',
+        'steam_api64.dll','Microsoft.Web.WebView2.Wpf.dll','WebView2Loader.dll')) {
+        if (!(Test-Path -LiteralPath (Join-Path $publish $file) -PathType Leaf)) { throw "Missing $file" }
+    }
+    if (!(Get-ChildItem -LiteralPath $publish -Filter 'Facepunch.Steamworks*.dll')) { throw 'Missing Steamworks' }
+    $actual = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $publish 'AchievementLauncher.exe')).FileVersion
+    if ([version]$actual -ne [version]"$version.0") { throw "Version mismatch: $actual vs $version" }
+
+    & $Compiler /Qp "/DPublishDir=$publish" "/O$build" (Join-Path $root 'installer.iss')
+    if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+    $setup = 'AchievementLauncher-Setup-win-x64.exe'
+    $portable = "AchievementLauncher-v$version-win-x64.zip"
+    [IO.Compression.ZipFile]::CreateFromDirectory($publish, (Join-Path $build $portable))
+    $hashes = foreach ($name in $setup, $portable) {
+        $path = Join-Path $build $name
+        $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        Copy-Item -LiteralPath $path -Destination $dist -Force
+        "$hash  $name"
+    }
+    $hashes | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
+} finally {
+    $parent = [IO.Path]::GetFullPath((Join-Path $root 'artifacts'))
+    if ((Split-Path -Parent $build) -eq $parent -and (Split-Path -Leaf $build) -match '^[a-f0-9]{32}$') {
+        Remove-Item -LiteralPath $build -Recurse -Force
+    }
+}

@@ -1013,16 +1013,19 @@ namespace AchievementLauncher
         private uint _activeVideoAppId;
         private int _videoLoadGen;
 
-        private const string FallbackVideoHtml =
-            "<!doctype html><html><head><meta charset=\"utf-8\"><style>" +
-            "html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0f1115;color:#e6edf3;" +
-            "display:flex;align-items:center;justify-content:center;text-align:center;font:600 15px/1.4 \"Segoe UI\",sans-serif;user-select:none}" +
-            ".box{display:flex;flex-direction:column;align-items:center;gap:12px}" +
-            "button{background:#e11d48;color:#fff;border:0;border-radius:7px;padding:9px 18px;font:600 13px/1 \"Segoe UI\",sans-serif;cursor:pointer}" +
-            "button:hover{background:#be123c}" +
-            "</style></head><body><div class=\"box\"><div>Трейлер недоступен</div>" +
-            "<button type=\"button\" onclick=\"window.chrome?.webview?.postMessage('open_external')\">Открыть в браузере</button>" +
-            "</div></body></html>";
+        private bool VideoVisible => TabVideos?.IsChecked == true &&
+            SettingsOverlay?.IsVisible != true && UpdateOverlay?.IsVisible != true &&
+            AchievementDetailOverlay?.IsVisible != true && !_closing;
+
+        private void VideoRetry_Click(object sender, RoutedEventArgs e) =>
+            _ = OpenOfficialReleaseVideoInsideAreaAsync(forceReload: true);
+
+        private void VideoStore_Click(object sender, RoutedEventArgs e)
+        {
+            uint id = GetSelectedGameAppId();
+            if (id != 0) OpenSteamOrWebUrl(_settings.OpenLinksInSteam
+                ? $"steam://store/{id}" : $"https://store.steampowered.com/app/{id}/");
+        }
 
         private async void MainAreaTab_Changed(object sender, RoutedEventArgs e)
         {
@@ -1056,17 +1059,17 @@ namespace AchievementLauncher
         private void StopReleaseVideoPlayback()
         {
             _videoLoadCts?.Cancel();
-            if (FindName("ReleaseVideoWebView") is Microsoft.Web.WebView2.Wpf.WebView2 videoView &&
-                _releaseVideoWebViewReady &&
-                videoView.CoreWebView2 != null)
+            _ = RunVideoCommandAsync("window.launcherPause?.()");
+        }
+
+        private async Task RunVideoCommandAsync(string command)
+        {
+            try
             {
-                try
-                {
-                    _ = videoView.ExecuteScriptAsync(
-                        "document.querySelectorAll('video').forEach(v => { v.pause(); });");
-                }
-                catch { }
+                if (ReleaseVideoWebView?.CoreWebView2 != null)
+                    await ReleaseVideoWebView.ExecuteScriptAsync(command);
             }
+            catch (Exception ex) { LogCrash(ex); }
         }
 
         private uint GetSelectedGameAppId()
@@ -1092,9 +1095,13 @@ namespace AchievementLauncher
         private static readonly Lazy<string> PlayerTemplate = new(() =>
         {
             using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("ReleaseVideoPlayer.html");
-            if (stream == null) return FallbackVideoHtml;
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            return reader.ReadToEnd();
+            using var reader = new StreamReader(stream ?? throw new InvalidDataException("Нет шаблона плеера."), Encoding.UTF8);
+            string html = reader.ReadToEnd();
+            using var hls = typeof(MainWindow).Assembly.GetManifestResourceStream("hls.min.js");
+            if (hls == null) return html;
+            using var bytes = new MemoryStream();
+            hls.CopyTo(bytes);
+            return html.Replace("/*__HLS_BASE64__*/", Convert.ToBase64String(bytes.ToArray()));
         });
 
         private void AnyOverlay_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -1111,35 +1118,16 @@ namespace AchievementLauncher
 
             if (FindName("ReleaseVideoWebView") is UIElement videoView)
                 videoView.Visibility = webVis;
+            if (TabVideos?.IsChecked != true) return;
+            if (overlayOpen) StopReleaseVideoPlayback();
+            else _ = OpenOfficialReleaseVideoInsideAreaAsync();
         }
 
-        private static string BuildReleaseVideoPlayerHtml(string videoUrl, string fallbackUrl = "")
-            => BuildReleaseVideoPlayerHtml(string.IsNullOrWhiteSpace(videoUrl) ? Array.Empty<string>() : new[] { videoUrl }, fallbackUrl, "", "");
-
-        private static string BuildReleaseVideoPlayerHtml(IEnumerable<string> videoUrls, string fallbackUrl = "", string title = "", string posterUrl = "")
-        {
-            var cleanUrls = videoUrls
-                .Where(u => !string.IsNullOrWhiteSpace(u))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-            if (cleanUrls.Length == 0)
-                return FallbackVideoHtml;
-
-            string tpl = PlayerTemplate.Value;
-
-            string metaJson = JsonSerializer.Serialize(new
-            {
-                title = title ?? "",
-                poster = posterUrl ?? "",
-                fallback = fallbackUrl ?? ""
-            });
-
-            return tpl
-                .Replace("__VIDEO_URL_JSON__", JsonSerializer.Serialize(cleanUrls))
-                .Replace("__FALLBACK_URL_JSON__", JsonSerializer.Serialize(fallbackUrl ?? ""))
-                .Replace("/*__VIDEO_META_JSON__*/null", metaJson);
-        }
+        internal static string BuildReleaseVideoPlayerHtml(Trailer video, int session) =>
+            PlayerTemplate.Value
+                .Replace("__VIDEO_URL_JSON__", JsonSerializer.Serialize(video.Candidates))
+                .Replace("/*__VIDEO_META_JSON__*/null",
+                    JsonSerializer.Serialize(new { title = video.Title, poster = video.PosterUrl, session }));
 
         private async Task EnsureReleaseVideoWebViewAsync(Microsoft.Web.WebView2.Wpf.WebView2 videoView, CancellationToken ct = default)
         {
@@ -1171,22 +1159,28 @@ namespace AchievementLauncher
                     _releaseVideoMessageHooked = true;
                     videoView.CoreWebView2.WebMessageReceived += (_, args) =>
                     {
-                        try
+                        if (!VideoVisible || _activeVideoAppId != GetSelectedGameAppId()) return;
+                        string message;
+                        try { message = args.TryGetWebMessageAsString(); }
+                        catch (ArgumentException) { return; }
+                        if (message == $"retry:{_videoLoadGen}") VideoRetry_Click(this, new RoutedEventArgs());
+                        else if (message == $"open_external:{_videoLoadGen}") VideoStore_Click(this, new RoutedEventArgs());
+                        else if (message == $"failed:{_videoLoadGen}")
                         {
-                            string msg = args.TryGetWebMessageAsString();
-                            if (msg == "open_external")
-                            {
-                                uint id = _activeVideoAppId;
-                                if (id != 0)
-                                {
-                                    string url = _settings.OpenLinksInSteam
-                                        ? $"steam://store/{id}"
-                                        : $"https://store.steampowered.com/app/{id}/";
-                                    Dispatcher.BeginInvoke(() => OpenSteamOrWebUrl(url));
-                                }
-                            }
+                            _loadedVideoAppId = 0;
+                            _videoCache.Remove(_activeVideoAppId);
+                            VideoStatusText.Text = "Нет потока";
                         }
-                        catch { }
+                        else if (message == $"playing:{_videoLoadGen}") VideoStatusText.Text = "";
+                    };
+                    videoView.CoreWebView2.NavigationCompleted += (_, args) =>
+                    {
+                        if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                        {
+                            _loadedVideoAppId = 0;
+                            VideoStatusText.Text = "Ошибка плеера";
+                        }
+                        if (!VideoVisible) _ = RunVideoCommandAsync("window.launcherPause?.()");
                     };
                 }
             }
@@ -1201,238 +1195,72 @@ namespace AchievementLauncher
             }
         }
 
-        enum TrailerSourceKind { DirectVideo, YouTubeEmbed, None }
-        private sealed record CachedVideoInfo(string Title, TrailerSourceKind Kind, string[] Candidates, string PosterUrl, DateTimeOffset ExpiresAt);
-
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<uint, CachedVideoInfo> _videoCache = new();
-        private readonly SemaphoreSlim _videoPrefetchGate = new(3, 3);
-        private CancellationTokenSource? _prefetchCts;
-
-        private void PrefetchReleaseVideos(IEnumerable<uint> appIds)
-        {
-            _prefetchCts?.Cancel();
-            _prefetchCts?.Dispose();
-            _prefetchCts = new CancellationTokenSource();
-            var ct = _prefetchCts.Token;
-
-            var targets = appIds
-                .Where(id => id != 0)
-                .Distinct()
-                .Take(6)
-                .ToArray();
-
-            _ = Task.Run(async () =>
-            {
-                foreach (uint appId in targets)
-                {
-                    if (ct.IsCancellationRequested) break;
-                    if (_videoCache.TryGetValue(appId, out var existing) && existing.ExpiresAt > DateTimeOffset.UtcNow)
-                        continue;
-
-                    try
-                    {
-                        await _videoPrefetchGate.WaitAsync(ct).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) { break; }
-
-                    try
-                    {
-                        var info = await FetchVideoInfoAsync(appId, ct).ConfigureAwait(false);
-                        if (info != null)
-                            _videoCache[appId] = info;
-                    }
-                    catch { }
-                    finally
-                    {
-                        _videoPrefetchGate.Release();
-                    }
-                }
-            }, ct);
-        }
-
-        private async Task<CachedVideoInfo?> FetchVideoInfoAsync(uint appId, CancellationToken ct)
-        {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            linked.CancelAfter(TimeSpan.FromSeconds(8));
-
-            string? movieName = null;
-            string posterUrl = "";
-            var mp4Max = new List<string>();
-            var mp4Low = new List<string>();
-            var webmMax = new List<string>();
-            var webmLow = new List<string>();
-            var hlsList = new List<string>();
-
-            foreach (string lang in new[] { "russian", "english" })
-            {
-                string url = $"https://store.steampowered.com/api/appdetails?appids={appId}&filters=movies&l={lang}";
-                JsonDocument doc;
-                try
-                {
-                    string json = await _iconHttpClient.GetStringAsync(url, linked.Token).ConfigureAwait(false);
-                    doc = JsonDocument.Parse(json);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch
-                {
-                    continue;
-                }
-
-                using (doc)
-                {
-                    if (!doc.RootElement.TryGetProperty(appId.ToString(), out var entry) ||
-                        entry.ValueKind != JsonValueKind.Object ||
-                        !entry.TryGetProperty("success", out var ok) || ok.ValueKind != JsonValueKind.True ||
-                        !entry.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object ||
-                        !data.TryGetProperty("movies", out var movies) || movies.ValueKind != JsonValueKind.Array ||
-                        movies.GetArrayLength() == 0)
-                        continue;
-
-                    foreach (var movie in movies.EnumerateArray())
-                    {
-                        if (movie.ValueKind != JsonValueKind.Object) continue;
-                        if (string.IsNullOrWhiteSpace(movieName) &&
-                            movie.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String)
-                            movieName = n.GetString();
-
-                        if (string.IsNullOrWhiteSpace(posterUrl) &&
-                            movie.TryGetProperty("thumbnail", out var th) && th.ValueKind == JsonValueKind.String)
-                            posterUrl = th.GetString() ?? "";
-
-                        if (movie.TryGetProperty("mp4", out var mp4) && mp4.ValueKind == JsonValueKind.Object)
-                        {
-                            if (mp4.TryGetProperty("max", out var m) && m.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(m.GetString()))
-                                mp4Max.Add(m.GetString()!);
-                            if (mp4.TryGetProperty("480", out var l) && l.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(l.GetString()))
-                                mp4Low.Add(l.GetString()!);
-                        }
-
-                        if (movie.TryGetProperty("webm", out var webm) && webm.ValueKind == JsonValueKind.Object)
-                        {
-                            if (webm.TryGetProperty("max", out var wm) && wm.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(wm.GetString()))
-                                webmMax.Add(wm.GetString()!);
-                            if (webm.TryGetProperty("480", out var wl) && wl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(wl.GetString()))
-                                webmLow.Add(wl.GetString()!);
-                        }
-
-                        if (movie.TryGetProperty("hls_h264", out var hls) && hls.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(hls.GetString()))
-                            hlsList.Add(hls.GetString()!);
-
-                        if (mp4Max.Count > 0 || mp4Low.Count > 0 || webmMax.Count > 0 || hlsList.Count > 0)
-                            break;
-                    }
-                }
-
-                var list = mp4Max
-                    .Concat(webmMax)
-                    .Concat(hlsList)
-                    .Concat(mp4Low)
-                    .Concat(webmLow)
-                    .Where(u => !string.IsNullOrWhiteSpace(u))
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-
-                if (list.Length > 0)
-                    return new CachedVideoInfo(movieName ?? $"AppID {appId}", TrailerSourceKind.DirectVideo, list, posterUrl, DateTimeOffset.UtcNow.AddMinutes(30));
-            }
-
-            return null;
-        }
+        private readonly Dictionary<uint, (Trailer Video, DateTimeOffset Expires)> _videoCache = new();
 
         private async Task OpenOfficialReleaseVideoInsideAreaAsync(bool forceReload = false)
         {
-            if (FindName("ReleaseVideoWebView") is not Microsoft.Web.WebView2.Wpf.WebView2 videoView)
-                return;
-
-            var titleBlock = FindName("VideoTitleText") as TextBlock;
-
-            uint appId = GetSelectedGameAppId();
-            if (appId == 0)
-                return;
-
-            if (!forceReload && _loadedVideoAppId == appId && _releaseVideoWebViewReady && videoView.CoreWebView2 != null)
+            uint id = GetSelectedGameAppId();
+            if (id == 0 || !VideoVisible || ReleaseVideoWebView == null) return;
+            var view = ReleaseVideoWebView;
+            if (!forceReload && _loadedVideoAppId == id && _activeVideoAppId == id &&
+                _releaseVideoWebViewReady && view.CoreWebView2 != null)
             {
-                try
-                {
-                    _ = videoView.ExecuteScriptAsync(
-                        "document.querySelectorAll('video.active').forEach(v => { if (v.paused && v.readyState >= 2) v.play().catch(() => {}); });");
-                }
-                catch { }
+                await RunVideoCommandAsync("window.launcherResume?.()");
                 return;
             }
 
-            _videoLoadCts?.Cancel();
+            StopReleaseVideoPlayback();
             _videoLoadCts?.Dispose();
             _videoLoadCts = new CancellationTokenSource();
             var ct = _videoLoadCts.Token;
-            int loadGen = Interlocked.Increment(ref _videoLoadGen);
-            _activeVideoAppId = appId;
+            int session = ++_videoLoadGen;
+            _activeVideoAppId = id;
+            _loadedVideoAppId = 0;
+            VideoTitleText.Text = _currentGame?.Name ?? "Официальный трейлер";
+            VideoStatusText.Text = "Загрузка…";
+            if (forceReload) _videoCache.Remove(id);
+            bool Current() => !ct.IsCancellationRequested && session == _videoLoadGen &&
+                id == GetSelectedGameAppId() && VideoVisible;
 
             try
             {
-                CachedVideoInfo? cached = null;
-                Task<CachedVideoInfo?>? fetchTask = null;
-
-                if (_videoCache.TryGetValue(appId, out var c) &&
-                    c.ExpiresAt > DateTimeOffset.UtcNow &&
-                    c.Candidates.Length > 0)
+                await EnsureReleaseVideoWebViewAsync(view, ct);
+                if (!Current()) return;
+                view.NavigateToString("<body style='background:#0f1115;color:#bbb;font:14px Segoe UI;display:grid;place-items:center'>Загрузка трейлера…</body>");
+                Trailer? movie;
+                if (_videoCache.TryGetValue(id, out var entry) && entry.Expires > DateTimeOffset.UtcNow)
+                    movie = entry.Video;
+                else
+                    movie = await Trailer.FetchAsync(_iconHttpClient, id, ct);
+                if (!Current()) return;
+                if (movie == null)
                 {
-                    cached = c;
+                    VideoStatusText.Text = "Трейлер недоступен";
+                    movie = new Trailer(VideoTitleText.Text, "", []);
                 }
                 else
                 {
-                    fetchTask = FetchVideoInfoAsync(appId, ct);
-                    _ = fetchTask.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    if (_videoCache.Count >= 48) _videoCache.Remove(_videoCache.MinBy(pair => pair.Value.Expires).Key);
+                    _videoCache[id] = (movie, DateTimeOffset.UtcNow.AddMinutes(15));
+                    VideoTitleText.Text = movie.Title;
+                    VideoStatusText.Text = "";
                 }
-
-                await EnsureReleaseVideoWebViewAsync(videoView, ct);
-
-                if (cached == null && fetchTask != null)
-                {
-                    var fetched = await fetchTask;
-                    if (fetched != null && fetched.Candidates.Length > 0)
-                    {
-                        _videoCache[appId] = fetched;
-                        cached = fetched;
-                    }
-                }
-
-                if (ct.IsCancellationRequested || loadGen != _videoLoadGen || _activeVideoAppId != appId)
-                    return;
-
-                if (cached == null || cached.Candidates.Length == 0)
-                {
-                    _loadedVideoAppId = 0;
-                    videoView.NavigateToString(FallbackVideoHtml);
-                    return;
-                }
-
-                _loadedVideoAppId = appId;
-
-                if (titleBlock != null && !string.IsNullOrWhiteSpace(cached.Title))
-                    titleBlock.Text = "Официальный трейлер";
-
-                string fallbackUrl = _settings.OpenLinksInSteam
-                    ? $"steam://store/{appId}"
-                    : $"https://store.steampowered.com/app/{appId}/";
-
-                string html = BuildReleaseVideoPlayerHtml(cached.Candidates, fallbackUrl, cached.Title, cached.PosterUrl);
-                videoView.NavigateToString(html);
+                string html = await Task.Run(() => BuildReleaseVideoPlayerHtml(movie, session), ct);
+                if (!Current()) return;
+                view.NavigateToString(html);
+                if (movie.Candidates.Length != 0) _loadedVideoAppId = id;
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception ex)
             {
+                if (!Current()) return;
                 LogCrash(ex);
-                if (loadGen == _videoLoadGen && _activeVideoAppId == appId)
-                {
-                    _loadedVideoAppId = 0;
-                    videoView.NavigateToString(FallbackVideoHtml);
-                }
+                _loadedVideoAppId = 0;
+                VideoStatusText.Text = view.CoreWebView2 == null ? "WebView2 недоступен" : "Ошибка загрузки";
+                ShowToast("Не удалось открыть трейлер. Нажмите «Повторить» или «В Steam».", isError: true);
             }
         }
+
         private readonly SemaphoreSlim _webViewInitLock = new(1, 1);
 private CoreWebView2Environment? _sharedWebViewEnv;
 
@@ -2879,7 +2707,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                UpdateStatusText.Text = "Истекло время проверки GitHub";
+                if (UpdateStatusText != null) UpdateStatusText.Text = "Истекло время проверки GitHub";
             }
             catch (OperationCanceledException)
             {
@@ -3490,14 +3318,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
             UpdateMetaAndDescription(game);
             UpdateConnectionButtonsState();
 
-            var neighbors = GamesList.Items
-                .OfType<SteamGame>()
-                .SkipWhile(g => g.AppId != game.AppId)
-                .Skip(1)
-                .Take(4)
-                .Select(g => g.AppId)
-                .Prepend(game.AppId);
-            PrefetchReleaseVideos(neighbors);
+            if (TabVideos?.IsChecked != true && _activeVideoAppId != game.AppId)
+                StopReleaseVideoPlayback();
 
             if (TabDiscussions?.IsChecked == true)
                 _ = OpenDiscussionsInsideAreaAsync();
@@ -5477,7 +5299,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _placeholderTimer?.Stop();
             _seasonTimer?.Stop();
             _seasonStopwatch.Stop();
-            _prefetchCts?.Cancel(); _prefetchCts?.Dispose();
+            ReleaseVideoWebView?.Dispose();
+            DiscussionsWebView?.Dispose();
             _videoLoadCts?.Cancel(); _videoLoadCts?.Dispose();
             _connectCts?.Cancel(); _connectCts?.Dispose();
             _achDetailCts?.Cancel(); _achDetailCts?.Dispose();

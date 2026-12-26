@@ -1338,10 +1338,12 @@
 						</Grid.RowDefinitions>
 
 						<Border Grid.Row="0" Padding="12,8" Background="{DynamicResource BgMain}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
-							<DockPanel Visibility="Collapsed" LastChildFill="True">
-								<TextBlock x:Name="VideoTitleText" DockPanel.Dock="Left" Text="Официальный трейлер" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
-								<TextBlock x:Name="VideoStatusText" DockPanel.Dock="Right" Text="" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="12,0,0,0"/>
-							</DockPanel>
+                            <DockPanel LastChildFill="True">
+                                <Button DockPanel.Dock="Right" Content="В Steam" Click="VideoStore_Click" Style="{StaticResource BtnSecondaryAction}" Padding="12,3" Margin="6,0,0,0"/>
+                                <Button DockPanel.Dock="Right" Content="Повторить" Click="VideoRetry_Click" Style="{StaticResource BtnSecondaryAction}" Padding="12,3"/>
+                                <TextBlock x:Name="VideoStatusText" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="12,0"/>
+                                <TextBlock x:Name="VideoTitleText" Text="Официальный трейлер" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
 						</Border>
 
 						<wv2:WebView2 x:Name="ReleaseVideoWebView" Grid.Row="1" DefaultBackgroundColor="#0F1115" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>

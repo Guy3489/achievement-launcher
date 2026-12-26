@@ -24,6 +24,7 @@ try {
         if (!(Test-Path -LiteralPath (Join-Path $publish $file) -PathType Leaf)) { throw "Missing $file" }
     }
     if (!(Get-ChildItem -LiteralPath $publish -Filter 'Facepunch.Steamworks*.dll')) { throw 'Missing Steamworks' }
+    if ($env:HlsDir -and !(Test-Path (Join-Path $publish 'hls.LICENSE.txt'))) { throw 'HLS license missing' }
     $actual = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $publish 'AchievementLauncher.exe')).FileVersion
     if ([version]$actual -ne [version]"$version.0") { throw "Version mismatch: $actual vs $version" }
 

@@ -23,4 +23,9 @@
   <ItemGroup>
     <EmbeddedResource Include="ReleaseVideoPlayer.html" LogicalName="ReleaseVideoPlayer.html" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Launcher.Tests" />
+    <EmbeddedResource Condition="Exists('$(HlsDir)/dist/hls.min.js')" Include="$(HlsDir)/dist/hls.min.js" LogicalName="hls.min.js" />
+    <None Condition="Exists('$(HlsDir)/LICENSE')" Include="$(HlsDir)/LICENSE" Link="hls.LICENSE.txt" CopyToPublishDirectory="Always" />
+  </ItemGroup>
 </Project>

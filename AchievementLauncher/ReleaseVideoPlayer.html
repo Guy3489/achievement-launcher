@@ -728,15 +728,13 @@ html,body{
       .map(x => String(x || '').trim()).filter(Boolean);
 
     const httpsList = [];
-    const httpFallbacks = [];
     const seen = new Set();
 
     for (const s of rawList) {
       if (/^http:\/\//i.test(s)) {
         const hs = s.replace(/^http:\/\//i, 'https://');
         if (!seen.has(hs)) { seen.add(hs); httpsList.push(hs); }
-        if (!seen.has(s)) { seen.add(s); httpFallbacks.push(s); }
-      } else if (!seen.has(s)) {
+      } else if (/^https:\/\//i.test(s) && !seen.has(s)) {
         seen.add(s);
         httpsList.push(s);
       }
@@ -782,9 +780,7 @@ html,body{
       all.splice(0, all.length, ...picked, ...rest);
     }
 
-    const fbParsed = httpFallbacks.map(parseCandidate);
-    fbParsed.forEach(c => { c.label = `${makeLabel(c)} (HTTP)`; });
-    return [...all, ...fbParsed];
+    return all;
   }
 
   const candidates = buildCandidates(raw);
@@ -808,6 +804,42 @@ html,body{
   let winnerAttemptNo = 0;
   let failedUrls = new Set();
   const logs = [];
+  let stallTimer = 0;
+  let suspended = false;
+  let resumeAfterPause = false;
+  const hostMessage = action => window.chrome?.webview?.postMessage(action + ':' + meta.session);
+
+  window.launcherPause = () => {
+    if (suspended) return;
+    suspended = true;
+    resumeAfterPause = activeVideo ? !activeVideo.paused : activeProbes.length > 0;
+    clearTimeout(stallTimer);
+    activeVideo?.pause();
+    if (activeProbes.length) { ++raceGen; cancelAllProbes(); }
+  };
+  window.launcherResume = () => {
+    if (!suspended) return;
+    suspended = false;
+    if (!resumeAfterPause) return;
+    if (activeVideo) attemptPlay(activeVideo);
+    else startRace(candidates);
+  };
+  window.addEventListener('pagehide', () => {
+    ++raceGen;
+    suspended = true;
+    cancelAllProbes();
+    detachActiveVideo();
+    clearInterval(statsTimer);
+  });
+
+  function retryTrailer() {
+    logs.length = 0;
+    failedUrls.clear();
+    state.qualityMode = 'auto';
+    if (window.chrome?.webview && meta.session) hostMessage('retry');
+    else startRace(candidates);
+  }
+
 
   function addLog(m) {
     const dt = loadStartTs ? `+${Math.round(performance.now() - loadStartTs)}ms` : '';
@@ -956,14 +988,26 @@ html,body{
   function loadHlsScript() {
     if (window.Hls) return Promise.resolve(true);
     if (hlsPromise) return hlsPromise;
-    hlsPromise = new Promise(res => {
-      const s = document.createElement('script');
-      const st = setTimeout(() => { hlsPromise = null; res(false); }, 5500);
-      s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js';
-      s.onload = () => { clearTimeout(st); res(!!window.Hls); };
-      s.onerror = () => { clearTimeout(st); hlsPromise = null; res(false); };
-      document.head.appendChild(s);
-    });
+    hlsPromise = (async () => {
+      // Release builds include the HLS engine. Source builds can fall back to a CDN.
+      const bundled = '/*__HLS_BASE64__*/';
+      const sources = bundled.startsWith('/*') ? [] : ['data:text/javascript;base64,' + bundled];
+      sources.push('https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js',
+                   'https://unpkg.com/hls.js@1.6.13/dist/hls.min.js');
+      for (const src of sources) {
+        const ok = await new Promise(resolve => {
+          const s = document.createElement('script');
+          const finish = () => { clearTimeout(timer); s.remove(); resolve(!!window.Hls); };
+          const timer = setTimeout(finish, 4500);
+          s.onload = s.onerror = finish;
+          s.src = src;
+          document.head.appendChild(s);
+        });
+        if (ok) return true;
+      }
+      hlsPromise = null;
+      return false;
+    })();
     return hlsPromise;
   }
 
@@ -971,6 +1015,7 @@ html,body{
     if (!p || p.dead) return;
     p.dead = true;
     clearTimeout(p.timer);
+    for (const [ev, fn] of p.evList) p.el.removeEventListener(ev, fn);
     if (p.hls) { try { p.hls.destroy(); } catch {} p.hls = null; }
     try { p.el.pause(); p.el.removeAttribute('src'); p.el.load(); } catch {}
     try { p.el.remove(); } catch {}
@@ -984,6 +1029,9 @@ html,body{
   }
 
   function detachActiveVideo() {
+    clearTimeout(stallTimer);
+    stallTimer = 0;
+    activeCand = null;
     if (activeVideo) {
       for (const [ev, fn] of activeListeners) {
         try { activeVideo.removeEventListener(ev, fn); } catch {}
@@ -998,6 +1046,7 @@ html,body{
   }
 
   function showFallback(reason) {
+    hostMessage('failed');
     cancelAllProbes();
     detachActiveVideo();
     hideSpinner();
@@ -1009,24 +1058,29 @@ html,body{
   }
 
   function attemptPlay(v) {
+    if (suspended || v !== activeVideo) return;
     v.volume = state.volume;
     v.muted = state.muted;
     const p = v.play();
     if (p && typeof p.catch === 'function') {
       p.then(() => {
+        if (v !== activeVideo || suspended) return;
         state.autoplayMutedFallback = false;
         updateVolumeUI();
         updatePlayIcon();
         bigPlayBtn.classList.remove('visible');
       }).catch(() => {
+        if (v !== activeVideo || suspended || v.error) return;
         if (!v.muted) {
           v.muted = true;
           state.autoplayMutedFallback = true;
           updateVolumeUI();
           v.play().then(() => {
+            if (v !== activeVideo || suspended) return;
             updatePlayIcon();
             bigPlayBtn.classList.remove('visible');
           }).catch(() => {
+            if (v !== activeVideo || suspended) return;
             bigPlayBtn.classList.add('visible');
             updatePlayIcon();
             pokeControls();
@@ -1052,6 +1106,35 @@ html,body{
     v.preload = 'auto';
 
     function on(ev, fn) { v.addEventListener(ev, fn); activeListeners.push([ev, fn]); }
+    function switchStream(reason) {
+      if (activeVideo !== v || suspended) return;
+      addLog(reason);
+      failedUrls.add(cand.url);
+      const remaining = candidates.filter(c => !failedUrls.has(c.url));
+      if (!remaining.length) { showFallback(reason); return; }
+      state.qualityMode = 'auto';
+      startRace(remaining, v.currentTime || 0, !v.paused || !!v.error);
+    }
+
+    function watchBuffer() {
+      if (v.paused || v.ended || suspended || activeVideo !== v || stallTimer) return;
+      const at = v.currentTime;
+      showSpinner('');
+      stallTimer = setTimeout(() => {
+        stallTimer = 0;
+        if (!v.paused && !v.ended && v.currentTime === at)
+          switchStream('Видеопоток перестал отвечать.');
+      }, 12000);
+    }
+
+    function clearStall() { clearTimeout(stallTimer); stallTimer = 0; }
+    on('pause', clearStall);
+    on('playing', clearStall);
+    on('playing', () => hostMessage('playing'));
+    on('stalled', watchBuffer);
+    on('seeking', watchBuffer);
+    on('seeked', () => { clearStall(); if (v.readyState < 3) watchBuffer(); });
+
 
     on('loadedmetadata', () => {
       updateTimeline();
@@ -1072,9 +1155,7 @@ html,body{
       updateHdBadge();
       pokeControls();
     });
-    on('waiting', () => {
-      if (!v.paused && !v.ended) showSpinner('');
-    });
+    on('waiting', watchBuffer);
     on('canplay', () => {
       hideSpinner();
       updateTimeline();
@@ -1086,19 +1167,7 @@ html,body{
     on('play', () => { updatePlayIcon(); bigPlayBtn.classList.remove('visible'); pokeControls(); });
     on('pause', () => { updatePlayIcon(); setControlsVisible(true); clearTimeout(hideCtrlTimer); });
     on('ended', () => { updatePlayIcon(); bigPlayBtn.classList.add('visible'); setControlsVisible(true); clearTimeout(hideCtrlTimer); });
-    on('error', () => {
-      if (activeVideo !== v) return;
-      const code = v.error ? v.error.code : '?';
-      addLog(`playback error code=${code} on ${cand.label}`);
-      failedUrls.add(cand.url);
-      const savedT = v.currentTime || 0;
-      const remaining = candidates.filter(c => !failedUrls.has(c.url));
-      if (remaining.length > 0) {
-        startRace(remaining, savedT, !v.paused);
-      } else {
-        showFallback(`Ошибка декодирования/сети (код ${code}).`);
-      }
-    });
+    on('error', () => switchStream('Ошибка видеопотока, код ' + (v.error?.code || '?')));
 
     if (hlsObj && window.Hls) {
       hlsObj.on(window.Hls.Events.LEVEL_SWITCHED, () => updateHdBadge());
@@ -1108,16 +1177,7 @@ html,body{
       hlsObj.on(window.Hls.Events.ERROR, (_, data) => {
         if (activeHls !== hlsObj) return;
         if (data && data.fatal) {
-          addLog(`HLS fatal: ${data.type}/${data.details}`);
-          if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
-            failedUrls.add(cand.url);
-            const savedT = v.currentTime || 0;
-            const remaining = candidates.filter(c => !failedUrls.has(c.url));
-            if (remaining.length > 0) startRace(remaining, savedT, !v.paused);
-            else showFallback(`Ошибка HLS: ${data.details}`);
-          } else {
-            try { hlsObj.recoverMediaError(); } catch {}
-          }
+          switchStream('Ошибка HLS: ' + data.details);
         }
       });
     }
@@ -1140,6 +1200,8 @@ html,body{
 
   function startRace(list, seekTo = 0, autoPlay = true, saveWinner = true) {
     const gen = ++raceGen;
+    clearTimeout(stallTimer);
+    stallTimer = 0;
     cancelAllProbes();
     detachActiveVideo();
     fallbackBox.classList.remove('visible');
@@ -1166,8 +1228,8 @@ html,body{
       loadHlsScript();
     }
 
-    const MAX_CONCURRENT = 4;
-    const STAGGER_MS = 220;
+    const MAX_CONCURRENT = 2;
+    const STAGGER_MS = 400;
     let nextIdx = 0;
     let settled = false;
     let finishedCount = 0;
@@ -1181,6 +1243,7 @@ html,body{
 
     function onProbeWin(p, attemptNo) {
       if (gen !== raceGen || settled) { destroyProbe(p); return; }
+      if (p.dead) return;
       settled = true;
       clearTimeout(staggerTimer);
       clearTimeout(p.timer);
@@ -1241,14 +1304,14 @@ html,body{
       el.className = 'yt-video';
       el.muted = true;
       el.playsInline = true;
-      el.preload = 'metadata';
+      el.preload = 'auto';
       videoLayer.appendChild(el);
 
       const p = { el, hls: null, cand, attemptNo, dead: false, timer: 0, evList: [] };
       activeProbes.push(p);
 
       function pOn(ev, fn) { el.addEventListener(ev, fn); p.evList.push([ev, fn]); }
-      pOn('loadedmetadata', () => onProbeWin(p, attemptNo));
+      pOn('loadeddata', () => onProbeWin(p, attemptNo));
       pOn('canplay', () => onProbeWin(p, attemptNo));
       pOn('error', () => {
         const code = el.error ? el.error.code : '?';
@@ -1256,7 +1319,7 @@ html,body{
       });
 
       if (cand.kind === 'HLS' && !nativeHls) {
-        p.timer = setTimeout(() => onProbeFail(p, 'HLS timeout'), 6500);
+        p.timer = setTimeout(() => onProbeFail(p, 'HLS timeout'), 22000);
         loadHlsScript().then(ok => {
           if (gen !== raceGen || settled || p.dead) return;
           if (!ok || !window.Hls || !window.Hls.isSupported()) {
@@ -1266,9 +1329,9 @@ html,body{
           try {
             const hls = new window.Hls({
               enableWorker: false,
-              manifestLoadingTimeOut: 4500,
-              levelLoadingTimeOut: 4500,
-              fragLoadingTimeOut: 5500
+              manifestLoadingTimeOut: 9000,
+              levelLoadingTimeOut: 10000,
+              fragLoadingTimeOut: 12000
             });
             p.hls = hls;
             hls.on(window.Hls.Events.ERROR, (_, data) => {
@@ -1281,7 +1344,7 @@ html,body{
           }
         });
       } else {
-        p.timer = setTimeout(() => onProbeFail(p, 'timeout'), 5000);
+        p.timer = setTimeout(() => onProbeFail(p, 'timeout'), 12000);
         el.src = cand.url;
         el.load();
       }
@@ -1379,7 +1442,7 @@ html,body{
 
   function openExternal() {
     if (window.chrome && window.chrome.webview) {
-      window.chrome.webview.postMessage('open_external');
+      hostMessage('open_external');
     } else if (meta.fallback) {
       window.open(meta.fallback, '_blank');
     }
@@ -1692,9 +1755,7 @@ html,body{
     } else if (act === 'ext') {
       openExternal();
     } else if (act === 'reload') {
-      failedUrls.clear();
-      state.qualityMode = 'auto';
-      startRace(candidates, 0, true);
+      retryTrailer();
     } else if (act === 'stats') {
       toggleStats(!state.statsOpen);
     }
@@ -1740,12 +1801,7 @@ html,body{
   fsBtn.addEventListener('click', toggleFullscreen);
   openExtTopBtn.addEventListener('click', openExternal);
   openExtErrBtn.addEventListener('click', openExternal);
-  retryBtn.addEventListener('click', () => {
-    logs.length = 0;
-    failedUrls.clear();
-    state.qualityMode = 'auto';
-    startRace(candidates, 0, true);
-  });
+  retryBtn.addEventListener('click', retryTrailer);
   toggleLogBtn.addEventListener('click', () => { errLog.classList.toggle('visible'); });
 
   document.addEventListener('fullscreenchange', updateFsIcon);

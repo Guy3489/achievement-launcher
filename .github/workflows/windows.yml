@@ -17,6 +17,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+      - name: Fetch pinned HLS player for offline use
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path artifacts/hls | Out-Null
+          npm pack hls.js@1.6.13 --ignore-scripts --silent --pack-destination artifacts/hls
+          if ($LASTEXITCODE) { throw 'HLS package unavailable' }
+          tar -xzf artifacts/hls/hls.js-1.6.13.tgz -C artifacts/hls package/dist/hls.min.js package/LICENSE
+          if ($LASTEXITCODE) { throw 'HLS extraction failed' }
+          "HlsDir=$PWD/artifacts/hls/package" >> $env:GITHUB_ENV
       - run: dotnet build AchievementLauncher.slnx -c Release
       - name: Build installer and portable ZIP
         run: ./AchievementLauncher/release.ps1

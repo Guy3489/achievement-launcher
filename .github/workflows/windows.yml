@@ -27,6 +27,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'HLS extraction failed' }
           "HlsDir=$PWD/artifacts/hls/package" >> $env:GITHUB_ENV
       - run: dotnet build AchievementLauncher.slnx -c Release
+      - run: node tests/player.cjs
+      - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
       - name: Build installer and portable ZIP
         run: ./AchievementLauncher/release.ps1
       - name: Check Windows installation

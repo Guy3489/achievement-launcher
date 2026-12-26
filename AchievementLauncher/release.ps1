@@ -42,7 +42,7 @@ try {
         Copy-Item -LiteralPath $path -Destination $dist -Force
         "$hash  $name"
     }
-    $hashes | Set-Content -LiteralPath (Join-Path $dist 'SHA256SUMS.txt') -Encoding ascii
+    [IO.File]::WriteAllText((Join-Path $dist 'SHA256SUMS.txt'), ($hashes -join "`n") + "`n", [Text.Encoding]::ASCII)
 } finally {
     $parent = [IO.Path]::GetFullPath((Join-Path $root 'artifacts'))
     if ((Split-Path -Parent $build) -eq $parent -and (Split-Path -Leaf $build) -match '^[a-f0-9]{32}$') {

@@ -1,3 +1,4 @@
+using LauncherDownload;
 using AchievementLauncher;
 using AchievementLauncher.Services;
 using System.IO;
@@ -42,6 +43,14 @@ try
     string json = JsonSerializer.Serialize(new { tag_name = "v1.0.9", assets = new[] {
         new { name = filename, size = bytes.Length, browser_download_url = url, digest = "sha256:" + Convert.ToHexString(SHA256.HashData(bytes)) }
     }});
+    using var metadata = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json));
+    var installer = Downloads.SelectInstaller(Downloads.ReadRelease(metadata));
+    string part = Path.Combine(root.FullName, "test.part");
+    await Downloads.CopyAsync(new MemoryStream(bytes), installer, part, new Progress<long>(), default);
+    Check(File.ReadAllBytes(part).SequenceEqual(bytes), "standalone downloader and JSON");
+    try { Downloads.Verify(new MemoryStream(new byte[5]), installer); throw new Exception("corruption accepted"); }
+    catch (InvalidDataException) { Check(true, "standalone downloader rejects corruption"); }
+
     var release = GitHubUpdateService.ParseRelease(json, "1.0.8");
     Check(release.HasUpdate && !GitHubUpdateService.ParseRelease(json, "1.0.9.0").HasUpdate, "release versions");
     try { GitHubUpdateService.ParseRelease(json.Replace("github.com", "example.org"), "1.0.8"); throw new Exception("URL accepted"); }

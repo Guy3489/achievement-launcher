@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Downloader/Downloads.cs" Link="Downloads.cs" />
     <ProjectReference Include="../AchievementLauncher/AchievementLauncher.csproj"/>
   </ItemGroup>
 </Project>

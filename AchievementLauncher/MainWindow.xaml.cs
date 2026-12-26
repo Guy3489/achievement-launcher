@@ -1740,7 +1740,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private void UpdateConnectionButtonsState()
         {
             bool hasGame = _currentGame != null;
-            bool isConnected = hasGame && SteamClient.IsValid && _connectedAppId == _currentGame!.AppId;
+            bool isConnected = IsSteamConnectedToCurrentGame();
             if (BtnSave != null) BtnSave.IsEnabled = IsSteamConnectedToCurrentGame();
             if (!hasGame) _currentGameHasLicense = false;
             else if (_licenseCache.TryGetValue(_currentGame!.AppId, out var cachedLicense)) _currentGameHasLicense = cachedLicense.HasLicense;
@@ -1757,8 +1757,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 connectItem.Header = _isConnectingSteam
                     ? "Отменить подключение"
                     : (isConnected
-                        ? "✓ Подключено к игре (закрытие через Steam вызовет вылет)"
-                        : "Подключиться к игре (закрытие через Steam вызовет вылет)");
+                        ? "Отключиться от игры"
+                        : "Подключиться к игре");
             }
             if (FindName("MenuLaunchManual") is MenuItem launchItem) { launchItem.IsEnabled = canLaunch; launchItem.Header = launchLabel; }
             if (FindName("BtnDiscussionsTop") is Button discussionsBtn) discussionsBtn.IsEnabled = hasGame;
@@ -2117,6 +2117,14 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 return;
             }
 
+            if (_connectedAppId != appId || _currentGame?.AppId != appId) return;
+            if (MessageBox.Show($"Закрыть запущенную игру «{gameName}» и отключиться от Steamworks? Несохранённые данные могут быть потеряны.",
+                    "Отключение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            {
+                _gameProcessMonitorTimer?.Start();
+                return;
+            }
+
             var trackedProcesses = new List<Process>();
             bool closeRequested = false;
             foreach (int processId in processIds)
@@ -2242,6 +2250,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             if (SteamClient.IsValid && _connectedAppId == appId)
             {
+                if (_statsReadyAppId != appId)
+                {
+                    await DisconnectFromGameAsync(showToast: false);
+                    if (_currentGame?.AppId == appId && _connectedAppId == 0 && !_closing)
+                        await LoadAchievementsAsync(appId);
+                    return;
+                }
                 await CloseGameAndDisconnectAsync(appId, _currentGame.Name);
                 return;
             }
@@ -3048,7 +3063,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     GamesList.SelectedItem = _currentGame;
             }
 
-            if (!_restoredLastGame && _settings.RestoreLastGame && _settings.LastOpenedAppId != 0)
+            if (!_restoredLastGame && _currentGame == null && _settings.RestoreLastGame && _settings.LastOpenedAppId != 0)
             {
                 var match = list.FirstOrDefault(g => g.AppId == _settings.LastOpenedAppId);
                 if (match != null) { _restoredLastGame = true; GamesList.SelectedItem = match; }
@@ -3090,11 +3105,11 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (GamesList == null || (Math.Abs(e.VerticalChange) < 0.1 && Math.Abs(e.ExtentHeightChange) < 0.1))
                 return;
 
-            for (int i = 0; i < GamesList.Items.Count; i++)
+            var panel = FindVisualChild<VirtualizingStackPanel>(GamesList);
+            if (panel == null) return;
+            foreach (var container in panel.Children.OfType<ListBoxItem>())
             {
-                if (GamesList.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement container &&
-                    container.IsVisible &&
-                    container.DataContext is SteamGame game &&
+                if (container.IsVisible && container.DataContext is SteamGame game &&
                     game.AppId != _lastSelectedAppId &&
                     IsPlaceholderGameName(game.Name, game.AppId))
                 {
@@ -3297,6 +3312,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _currentGame.PropertyChanged += CurrentGame_PropertyChanged;
 
             _lastSelectedAppId = game.AppId;
+            _restoredLastGame = true;
             ClearAchievementsList();
             if (disconnectPrevious)
                 _ = DisconnectFromGameAsync(showToast: false, expectedAppId: previousSession);

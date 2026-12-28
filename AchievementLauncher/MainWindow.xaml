@@ -858,8 +858,8 @@
                                 <StackPanel x:Name="VideoActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Visibility="{Binding IsChecked, ElementName=TabVideos, Converter={StaticResource BoolToVisConverter}}">
                                     <Button Content="↻" AutomationProperties.Name="Повторить" ToolTip="Заново загрузить трейлер" FontSize="17" Width="32" Height="29" Padding="0" Style="{StaticResource BtnSecondaryAction}" Click="VideoRetry_Click"/>
-                                    <Button Content="YouTube" ToolTip="Найти официальный трейлер на YouTube" Margin="5,0" Padding="9,0" Height="29" Click="VideoSearch_Click" Style="{StaticResource BtnSecondaryAction}"/>
-                                    <Button Content="Steam" ToolTip="Страница игры в Steam" Padding="9,0" Height="29" Click="VideoStore_Click" Style="{StaticResource BtnSecondaryAction}"/>
+                                    <Button Content="YouTube" ToolTip="Воспроизвести здесь с YouTube" Margin="5,0" Padding="9,0" Height="29" Click="VideoSearch_Click" Style="{StaticResource BtnSecondaryAction}"/>
+                                    <Button Content="Steam" ToolTip="Воспроизвести здесь из Steam" Padding="9,0" Height="29" Click="SteamSource_Click" Style="{StaticResource BtnSecondaryAction}"/>
                                 </StackPanel>
                             </Grid>
                         </DockPanel>
@@ -1070,6 +1070,14 @@
                             </Style></TextBlock.Style>
                         </TextBlock>
                         <wv2:WebView2 x:Name="ReleaseVideoWebView" Grid.Row="1" DefaultBackgroundColor="#0F1115" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                        <Grid Grid.Row="1" x:Name="YouTubeSlot" Visibility="Collapsed"/>
+                        <StackPanel Grid.Row="1" x:Name="VideoRecovery" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" Width="375">
+                            <TextBlock Text="Вставьте ссылку на трейлер YouTube" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Смотреть" Margin="8,0,0,0" Style="{StaticResource ConnectAction}" Click="PlayCustomVideo_Click"/>
+                                <TextBox x:Name="CustomVideoUrl" MaxLength="512" Style="{StaticResource Field}" AutomationProperties.Name="Ссылка на ролик YouTube"/>
+                            </DockPanel>
+                        </StackPanel>
 					</Grid>
 
 					<Border x:Name="AchievementsBottomBar" Grid.Row="2" Padding="10,7">
@@ -1113,7 +1121,7 @@
                         </StackPanel>
                     </DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                        <Button DockPanel.Dock="Right" Content="Трейлер ↗" Click="RouteTrailer_Click" ToolTip="Найти ролик на YouTube" Margin="8,0,0,0" Style="{StaticResource BtnSecondaryAction}"/>
+                        <Button DockPanel.Dock="Right" Content="Трейлер" Click="RouteTrailer_Click" ToolTip="Смотреть ролик YouTube здесь" Margin="8,0,0,0" Style="{StaticResource BtnSecondaryAction}"/>
                         <ComboBox x:Name="RouteGames" Style="{StaticResource ThemeComboBoxStyle}" Height="34" SelectionChanged="RouteGames_Changed" AutomationProperties.Name="Игра для маршрута"/>
                     </DockPanel>
                     <Border Background="{DynamicResource BgAchItem}" CornerRadius="9" DockPanel.Dock="Top" Padding="12" Margin="0,0,0,12">
@@ -1164,6 +1172,18 @@
         </Grid>
 
 		<!-- Оверлей настроек отображения -->
+        <Grid x:Name="RouteVideoOverlay" Grid.ColumnSpan="2" Panel.ZIndex="56" Background="{DynamicResource BgOverlay}" Visibility="Collapsed">
+            <Border Background="{DynamicResource BgPanel}" Padding="16" CornerRadius="12" Margin="36" MaxWidth="900" MaxHeight="610">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,9">
+                        <Button Content="×" DockPanel.Dock="Right" Click="CloseRouteVideo_Click" ToolTip="Вернуться к маршруту" Style="{StaticResource CloseIconButton}"/>
+                        <TextBlock x:Name="RouteVideoStatus" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Grid x:Name="RouteVideoSlot"/>
+                </DockPanel>
+            </Border>
+        </Grid>
+
 		<Grid x:Name="SettingsOverlay" IsVisibleChanged="AnyOverlay_IsVisibleChanged" Grid.ColumnSpan="2" Background="{DynamicResource BgOverlay}" Visibility="Collapsed"
               Panel.ZIndex="50" MouseLeftButtonDown="SettingsOverlay_MouseLeftButtonDown">
 			<Border Margin="18" Width="650" MaxHeight="620" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderControl}"
@@ -1370,6 +1390,19 @@
                         </ScrollViewer>
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefSteam, Converter={StaticResource BoolToVisConverter}}">
                             <StackPanel>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <ComboBox x:Name="TrailerSourceBox" DockPanel.Dock="Right" Style="{StaticResource ThemeComboBoxStyle}" Height="34" Width="140" SelectionChanged="TrailerSource_Changed" AutomationProperties.Name="Источник трейлера">
+                                        <ComboBoxItem Content="Авто" Tag="auto"/>
+                                        <ComboBoxItem Content="Steam" Tag="steam"/>
+                                        <ComboBoxItem Content="YouTube" Tag="youtube"/>
+                                    </ComboBox>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Источник трейлера" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="В режиме «Авто» после сбоя Steam лаунчер ищет трейлер на YouTube." Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
                                     <CheckBox x:Name="ChkAutoTrack" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Следить за запущенной игрой" Checked="SettingChanged" Unchecked="SettingChanged"/>

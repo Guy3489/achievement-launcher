@@ -63,6 +63,17 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    const string videoSearch = """
+        {"videoRenderer":{"videoId":"12345678901","title":{"runs":[{"text":"Example Game Fan Trailer"}]}}}
+        {"videoRenderer":{"videoId":"12345678902","title":{"runs":[{"text":"Another Game Official Trailer"}]}}}
+        {"videoRenderer":{"videoId":"12345678903","title":{"runs":[{"text":"Example Game Official Trailer"}]},"ownerText":{"runs":[{"text":"Viewer"}]}}}
+        {"videoRenderer":{"videoId":"12345678904","title":{"runs":[{"text":"Example Game Launch Trailer"}]},"ownerText":{"runs":[{"text":"Studio"}]}}}
+        """;
+    var clips = YouTubeClip.Find(videoSearch, "Example Game", "Studio");
+    Check(clips.Count == 2 && clips[0].Id == "12345678904", "embedded trailer title, channel match and fallback");
+    Check(YouTubeClip.ParseId("https://youtu.be/12345678901?t=2") == "12345678901" &&
+        YouTubeClip.ParseId("https://www.youtube.com/watch?v=12345678901") == "12345678901" &&
+        YouTubeClip.ParseId("https://invalid.example/watch?v=12345678901") == null, "YouTube link validation");
     var movies = Trailer.ParseAll("""{"10":{"data":{"movies":[{"mp4":{"max":"https://example.org/a"}},{"webm":"https://example.org/a"},{"name":"B","hls_h264":"https://example.org/b.m3u8"},{"mp4":"file:///bad"}]}}}""", 10);
     Check(movies.Length == 2 && movies[1].Title == "B", "distinct official movie fallback");
     using var store = JsonDocument.Parse("""{"pc_requirements":{"minimum":"<b>CPU</b><br>RAM &amp; GPU"},"platforms":{"windows":true,"mac":false},"genres":[{"description":"RPG"}]}""");
@@ -159,6 +170,7 @@ try
                 window.ShowHint(targets[3], "app:d");
                 Check(window.NextPanel.Visibility == System.Windows.Visibility.Collapsed, "dismissed hint stays hidden");
                 Click(window.BtnSettings);
+                Check(window.TrailerSourceBox.Items.Count == 3 && window.TrailerSourceBox.SelectedIndex == 0, "trailer source options");
                 foreach (var page in new[] {window.PrefTheme,window.PrefGames,window.PrefSteam,window.PrefUpdate})
                 {
                     page.IsChecked = true;

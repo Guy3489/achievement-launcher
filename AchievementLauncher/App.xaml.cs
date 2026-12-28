@@ -8,7 +8,6 @@ public partial class App : Application
     {
         if (e.Args is ["--steam-session", var pipe, var game])
         {
-            StartupUri = null;
             int code = 1;
             if (Guid.TryParseExact(pipe, "N", out _) && uint.TryParse(game, out uint id) && id != 0)
                 code = Task.Run(() => SteamSession.Serve(pipe, id)).GetAwaiter().GetResult();
@@ -16,5 +15,6 @@ public partial class App : Application
             return;
         }
         base.OnStartup(e);
+        new MainWindow().Show();
     }
 }

@@ -70,6 +70,15 @@ try {
     $loader.Dispose()
 }
 Write-Host 'Standalone downloader startup OK'
+if (!(Test-Path -LiteralPath (Join-Path $portable 'Player/YouTube.html'))) { throw 'Embedded YouTube player missing' }
+$worker = Start-Process -FilePath (Join-Path $portable 'AchievementLauncher.exe') -ArgumentList '--steam-session invalid 0' -PassThru
+try {
+    if (!$worker.WaitForExit(8000) -or $worker.ExitCode -ne 1) { throw 'Worker mode must reject invalid parameters without opening the UI' }
+} finally {
+    if (!$worker.HasExited) { $worker.Kill(); $worker.WaitForExit() }
+    $worker.Dispose()
+}
+Write-Host 'Steam worker entry point OK'
 Test-LauncherWindow $portable
 Invoke-SetupCheck $setup "/DIR=`"$installed`""
 Test-LauncherIcon (Join-Path $installed 'AchievementLauncher.exe')

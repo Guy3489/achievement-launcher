@@ -73,3 +73,33 @@ function runPlayerTests(html) {
 
 runPlayerTests(require('node:fs').readFileSync('AchievementLauncher/ReleaseVideoPlayer.html', 'utf8'));
 console.log('Player controls, retry, failover and playback position OK');
+
+function checkYouTube(page) {
+  const events = [], players = [];
+  const doc = { body: { replaceChildren() {} }, createElement(){ return {}; } };
+  const win = {chrome:{webview:{postMessage:s=>events.push(s)}}};
+  const api = win.YT = {Player:class {
+    constructor(el, o) { players.push(this); this.o = o; }
+    playVideo(){ this.playing = true; }
+    getPlayerState(){ return this.playing ? 1 : 2; }
+    pauseVideo(){ this.playing = false; }
+    destroy(){ this.removed = true; }
+  }};
+  const script = page.split('<script>')[1].split('</script>')[0];
+  const run = new Function('window','document','location','URLSearchParams','YT','setTimeout','clearTimeout',script);
+  run(win,doc,{search:'?v=12345678901&v=12345678902',origin:'https://test.invalid'},URLSearchParams,api,()=>1,()=>{});
+  win.onYouTubeIframeAPIReady();
+  players[0].o.events.onError();
+  const next = players[1];
+  if (!players[0].removed || next.o.videoId !== '12345678902') throw Error('YouTube embed failover');
+  next.o.events.onReady({target:next});
+  if (!next.playing || !events.includes('ready:1')) throw Error('YouTube readiness');
+  win.launcherPause();
+  if (next.playing) throw Error('YouTube playback when hidden');
+  win.launcherResume();
+  if (!next.playing) throw Error('YouTube resume');
+  next.o.events.onError();
+  if (!events.includes('failed')) throw Error('Missing recovery UI');
+}
+checkYouTube(require('node:fs').readFileSync('AchievementLauncher/Player/YouTube.html', 'utf8'));
+console.log('YouTube iframe playback, pause and recovery OK');

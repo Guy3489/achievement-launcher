@@ -397,6 +397,7 @@ namespace AchievementLauncher
         private sealed class AppSettings
         {
             public bool AutoTrack { get; set; } = true;
+            public string TrailerSource { get; set; } = "auto";
             public bool AllowFullscreen { get; set; } = false;
             public Dictionary<string, List<string>> PinnedAchievementsByUserApp { get; set; } = new(StringComparer.OrdinalIgnoreCase);
             public bool PinAchievementsToTopOfList { get; set; } = true;
@@ -823,6 +824,7 @@ namespace AchievementLauncher
         private void StopReleaseVideoPlayback()
         {
             if (_loadedVideoAppId == 0) _videoLoadCts?.Cancel();
+            if (_onYouTube) _ = YouTubeCommandAsync("launcherPause");
             _ = RunVideoCommandAsync("window.launcherPause?.()");
         }
 
@@ -882,7 +884,8 @@ namespace AchievementLauncher
                 DiscussionsWebView.Visibility = webVis;
 
             if (FindName("ReleaseVideoWebView") is UIElement videoView)
-                videoView.Visibility = webVis;
+                videoView.Visibility = _onYouTube ? Visibility.Hidden : webVis;
+            if (YouTubeSlot != null && _onYouTube) YouTubeSlot.Visibility = webVis;
             if (TabVideos?.IsChecked != true) return;
             if (overlayOpen) StopReleaseVideoPlayback();
             else _ = OpenOfficialReleaseVideoInsideAreaAsync();
@@ -924,7 +927,7 @@ namespace AchievementLauncher
                     _releaseVideoMessageHooked = true;
                     videoView.CoreWebView2.WebMessageReceived += (_, args) =>
                     {
-                        if (!VideoVisible || _activeVideoAppId != GetSelectedGameAppId()) return;
+                        if (_onYouTube || !VideoVisible || _activeVideoAppId != GetSelectedGameAppId()) return;
                         string message;
                         try { message = args.TryGetWebMessageAsString(); }
                         catch (ArgumentException) { return; }
@@ -934,6 +937,7 @@ namespace AchievementLauncher
                     else if (message == $"playing:{_videoLoadGen}" || message == $"ready:{_videoLoadGen}")
                     {
                         if (_movies.Length == 0 || _videoLoadCts?.IsCancellationRequested != false) return;
+                        ++_autoAttempt;
                         _loadedVideoAppId = _activeVideoAppId;
                         VideoStatusText.Text = "";
                         RememberMovies(_activeVideoAppId, _movies.Skip(_movieIndex).ToArray());
@@ -977,12 +981,24 @@ namespace AchievementLauncher
         {
             uint id = GetSelectedGameAppId();
             if (id == 0 || !VideoVisible || ReleaseVideoWebView == null) return Task.CompletedTask;
+            if (_activeVideoAppId != id)
+            {
+                _sourceOverride = null;
+                CustomVideoUrl.Clear();
+            }
+            if (!forceReload && _onYouTube && _loadedVideoAppId == id && _activeVideoAppId == id)
+                return YouTubeCommandAsync("launcherResume");
             if (!forceReload && _loadedVideoAppId == id && _activeVideoAppId == id &&
                 _releaseVideoWebViewReady && ReleaseVideoWebView.CoreWebView2 != null)
                 return RunVideoCommandAsync("window.launcherResume?.()");
 
             StopReleaseVideoPlayback();
             _activeVideoAppId = id;
+            VideoRecovery.Visibility = YouTubeSlot.Visibility = Visibility.Collapsed;
+            _onYouTube = false;
+            if (VideoSource == "youtube") return ShowYouTubeAsync(id);
+            int attempt = ++_autoAttempt;
+            if (VideoSource == "auto") _ = AutoFallbackAsync(id, attempt);
             _refetched = false;
             _movieIndex = 0;
             if (forceReload) _videoCache.Remove(id);
@@ -993,7 +1009,7 @@ namespace AchievementLauncher
 
         private void RecoverVideo(int session)
         {
-            if (session != _videoLoadGen || !VideoVisible || _activeVideoAppId != GetSelectedGameAppId() ||
+            if (_onYouTube || session != _videoLoadGen || !VideoVisible || _activeVideoAppId != GetSelectedGameAppId() ||
                 _videoLoadCts?.IsCancellationRequested != false) return;
             _loadedVideoAppId = 0;
             _videoCache.Remove(_activeVideoAppId);
@@ -1008,7 +1024,8 @@ namespace AchievementLauncher
             else
             {
                 _videoLoadCts.Cancel();
-                VideoStatusText.Text = "Нет доступного видео. Повторите ↻ или откройте YouTube.";
+                if (VideoSource == "auto") _ = ShowYouTubeAsync(_activeVideoAppId);
+                else VideoStatusText.Text = "Видео Steam недоступно. Нажмите YouTube для просмотра здесь.";
                 return;
             }
             _ = ShowMovieAsync(_activeVideoAppId);
@@ -1053,7 +1070,7 @@ namespace AchievementLauncher
                 if (!Current()) return;
                 LogCrash(ex);
                 if (view.CoreWebView2 != null) RecoverVideo(session);
-                else VideoStatusText.Text = "WebView2 недоступен. Откройте Steam или YouTube.";
+                else VideoStatusText.Text = "Плеер недоступен. Проверьте WebView2.";
             }
         }
 
@@ -2121,6 +2138,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private void SyncSettingsCheckboxes()
         {
+            _sourceOverride = null;
+            SelectComboItemByTag(TrailerSourceBox, _settings.TrailerSource);
             if (FindName("ChkAllowFullscreen") is CheckBox allowFullscreenChk)
                 allowFullscreenChk.IsChecked = _settings.AllowFullscreen;
             if (FindName("ChkOpenLinksInSteam") is CheckBox openInSteamChk)
@@ -4655,6 +4674,10 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _toastTimer?.Stop();
             _seasonTimer?.Stop();
             _seasonStopwatch.Stop();
+            _routeVideoCts?.Cancel();
+            _routeVideoCts?.Dispose();
+            _routeView?.Dispose();
+            _youtubeView?.Dispose();
             ReleaseVideoWebView?.Dispose();
             DiscussionsWebView?.Dispose();
             _videoLoadCts?.Cancel(); _videoLoadCts?.Dispose();
@@ -4685,6 +4708,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 if (AchievementDetailOverlay.IsVisible) BtnCloseAchDetail_Click(sender,e);
                 else if (UpdateOverlay.IsVisible && !_isDownloadingUpdate) BtnCloseUpdateModal_Click(sender,e);
+                else if (RouteVideoOverlay.IsVisible) CloseRouteVideo_Click(sender,e);
                 else if (RouteOverlay.IsVisible) CloseRoute_Click(sender,e);
                 else if (SettingsOverlay.IsVisible && !UpdateOverlay.IsVisible) BtnCloseSettings_Click(sender,e);
                 else if (AchSearchBox.IsKeyboardFocusWithin) AchSearchBox.Clear();

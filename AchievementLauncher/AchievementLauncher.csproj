@@ -12,6 +12,7 @@
     <FileVersion>1.1.1.0</FileVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Player\YouTube.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
     <Resource Include="$(ApplicationIcon)" Link="Assets\AchievementLauncher.ico" />
     <PackageReference Include="Facepunch.Steamworks" Version="2.3.3" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />

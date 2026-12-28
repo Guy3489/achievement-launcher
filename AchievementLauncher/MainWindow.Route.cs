@@ -211,11 +211,4 @@ public partial class MainWindow
         RenderPlan();
     }
 
-    private void RouteTrailer_Click(object sender, RoutedEventArgs e) => FindTrailer(ActivePlan?.Name);
-    private void VideoSearch_Click(object sender, RoutedEventArgs e) => FindTrailer(_currentGame?.Name);
-    private void FindTrailer(string? name)
-    {
-        if (!string.IsNullOrWhiteSpace(name))
-            OpenSteamOrWebUrl("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(name + " official trailer"));
-    }
 }

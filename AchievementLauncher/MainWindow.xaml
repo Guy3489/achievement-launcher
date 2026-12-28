@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
-        Icon="/Assets/AchievementLauncher.ico" Title="Achievement Launcher" Height="720" Width="1140"
+        Icon="/AchievementLauncher;component/Assets/AchievementLauncher.ico" Title="Achievement Launcher" Height="720" Width="1140"
         MinHeight="560" MinWidth="900"
         Background="{DynamicResource BgMain}" Foreground="{DynamicResource TextPrimary}"
         WindowStartupLocation="CenterScreen"
@@ -297,11 +297,10 @@
 			<Setter Property="Background" Value="Transparent"/>
 			<Setter Property="BorderBrush" Value="Transparent"/>
 			<Setter Property="BorderThickness" Value="0,0,0,2"/>
-			<Setter Property="Padding" Value="10,6"/>
-			<Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="11,10"/>
+            <Setter Property="FontSize" Value="13"/>
 			<Setter Property="FontWeight" Value="SemiBold"/>
 			<Setter Property="Cursor" Value="Hand"/>
-			<Setter Property="FocusVisualStyle" Value="{x:Null}"/>
 			<Setter Property="Template">
 				<Setter.Value>
 					<ControlTemplate TargetType="RadioButton">
@@ -503,6 +502,8 @@
 			<Setter Property="Padding" Value="8,6"/>
 			<Setter Property="Margin" Value="0,1"/>
 			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="BorderThickness" Value="3,0,0,0"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
 			<Setter Property="Background" Value="Transparent"/>
 			<Setter Property="Template">
 				<Setter.Value>
@@ -522,7 +523,8 @@
 								<Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource BgHover}"/>
 							</Trigger>
 							<Trigger Property="IsSelected" Value="True">
-								<Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource BgSelected}"/>
+                                <Setter TargetName="ItemRoot" Property="Background" Value="{DynamicResource BgSelected}"/>
+                                <Setter TargetName="ItemRoot" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
 							</Trigger>
 							<Trigger Property="IsEnabled" Value="False">
 								<Setter TargetName="ItemRoot" Property="Opacity" Value="0.5"/>
@@ -539,13 +541,6 @@
 			<Setter Property="Margin" Value="3,3"/>
 			<Setter Property="HorizontalAlignment" Value="Stretch"/>
 			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-			<Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
-			<Setter Property="Panel.ZIndex" Value="0"/>
-			<Setter Property="RenderTransform">
-				<Setter.Value>
-					<ScaleTransform ScaleX="1.0" ScaleY="1.0"/>
-				</Setter.Value>
-			</Setter>
 			<Setter Property="Template">
 				<Setter.Value>
 					<ControlTemplate TargetType="ListViewItem">
@@ -564,54 +559,53 @@
 							</Trigger>
 							<Trigger Property="IsSelected" Value="True">
 								<Setter TargetName="AchBorder" Property="BorderBrush" Value="{DynamicResource AccentGreen}"/>
-								<Setter TargetName="AchBorder" Property="BorderThickness" Value="1.5"/>
 							</Trigger>
 						</ControlTemplate.Triggers>
 					</ControlTemplate>
 				</Setter.Value>
 			</Setter>
-			<Style.Triggers>
-				<Trigger Property="IsMouseOver" Value="True">
-					<Setter Property="Panel.ZIndex" Value="10"/>
-					<Trigger.EnterActions>
-						<BeginStoryboard>
-							<Storyboard>
-								<DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)"
-                                                 To="1.012" Duration="0:0:0.13">
-									<DoubleAnimation.EasingFunction>
-										<CubicEase EasingMode="EaseOut"/>
-									</DoubleAnimation.EasingFunction>
-								</DoubleAnimation>
-								<DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)"
-                                                 To="1.012" Duration="0:0:0.13">
-									<DoubleAnimation.EasingFunction>
-										<CubicEase EasingMode="EaseOut"/>
-									</DoubleAnimation.EasingFunction>
-								</DoubleAnimation>
-							</Storyboard>
-						</BeginStoryboard>
-					</Trigger.EnterActions>
-					<Trigger.ExitActions>
-						<BeginStoryboard>
-							<Storyboard>
-								<DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)"
-                                                 To="1.0" Duration="0:0:0.13">
-									<DoubleAnimation.EasingFunction>
-										<CubicEase EasingMode="EaseOut"/>
-									</DoubleAnimation.EasingFunction>
-								</DoubleAnimation>
-								<DoubleAnimation Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)"
-                                                 To="1.0" Duration="0:0:0.13">
-									<DoubleAnimation.EasingFunction>
-										<CubicEase EasingMode="EaseOut"/>
-									</DoubleAnimation.EasingFunction>
-								</DoubleAnimation>
-							</Storyboard>
-						</BeginStoryboard>
-					</Trigger.ExitActions>
-				</Trigger>
-			</Style.Triggers>
 		</Style>
+        <Style x:Key="ConnectAction" TargetType="Button" BasedOn="{StaticResource ActionBtnBase}">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="#2264D6"/>
+            <Setter Property="BorderBrush" Value="#347AF0"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#1855B8"/></Trigger>
+                <Trigger Property="IsPressed" Value="True"><Setter Property="Background" Value="#17428E"/></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Field" TargetType="TextBox">
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value><ControlTemplate TargetType="TextBox">
+                    <Border Background="{TemplateBinding Background}" CornerRadius="7" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+                        <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="Center"/>
+                    </Border>
+                </ControlTemplate></Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentBlue}"/></Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="LibraryFilter" TargetType="Button" BasedOn="{StaticResource BtnSecondaryAction}">
+            <Setter Property="Height" Value="31"/>
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="3,0"/>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="active">
+                    <Setter Property="Background" Value="{DynamicResource BgSelected}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
 	</Window.Resources>
 
 	<Grid x:Name="RootLayoutGrid">
@@ -628,381 +622,44 @@
 		<Border x:Name="SidebarPanel" Grid.Column="0" Background="{DynamicResource BgPanel}"
                 BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,1,0">
 			<DockPanel Margin="14,16,10,14">
-				<!-- Header branding -->
-				<Grid DockPanel.Dock="Top" Margin="34,-4,4,10" Height="34" MinHeight="34"
-                      UseLayoutRounding="True" SnapsToDevicePixels="True"
-                      VerticalAlignment="Top">
-					<Grid.ColumnDefinitions>
-						<ColumnDefinition Width="Auto"/>
-						<ColumnDefinition Width="*"/>
-					</Grid.ColumnDefinitions>
-
-					<Border Grid.Column="0" Margin="0,0,6,0" Padding="5,2"
-                            CornerRadius="3" Background="#FFFFFF"
-                            BorderBrush="#FFFFFF" BorderThickness="0.5"
-                            VerticalAlignment="Center" SnapsToDevicePixels="True">
-						<TextBlock Text="ACHIEVEMENT LAUNCHER"
-                                   FontFamily="Segoe UI" FontWeight="Black" FontSize="11.5"
-                                   Foreground="#050505" TextWrapping="NoWrap"
-                                   TextTrimming="None" VerticalAlignment="Center"
-                                   TextOptions.TextFormattingMode="Display"
-                                   TextOptions.TextRenderingMode="ClearType"/>
-					</Border>
-
-					<Button x:Name="BtnAuthorLink" Grid.Column="1"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            Margin="0"
-                            Padding="0"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="{DynamicResource TextSecondary}"
-                            FontFamily="Segoe UI" FontSize="9.5" FontWeight="SemiBold"
-                            Cursor="Hand"
-                            FocusVisualStyle="{x:Null}"
-                            ToolTip="Открыть проект на GitHub"
-                            Click="BtnAuthorLink_Click">
-						<Button.Template>
-							<ControlTemplate TargetType="Button">
-								<ContentPresenter HorizontalAlignment="Left" VerticalAlignment="Center"/>
-							</ControlTemplate>
-						</Button.Template>
-						<Button.Style>
-							<Style TargetType="Button">
-								<Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-								<Style.Triggers>
-									<Trigger Property="IsMouseOver" Value="True">
-										<Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-									</Trigger>
-								</Style.Triggers>
-							</Style>
-						</Button.Style>
-						<TextBlock Text="by Guy3489"
-                                   TextWrapping="NoWrap"
-                                   TextOptions.TextFormattingMode="Display"
-                                   TextOptions.TextRenderingMode="ClearType"/>
-					</Button>
-				</Grid>
-
-				<!-- Поле поиска -->
-				<Border DockPanel.Dock="Top" Background="{DynamicResource BgElevated}"
-                        CornerRadius="6" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                        Margin="0,0,4,10">
-					<Grid>
-						<TextBox x:Name="SearchBox" Height="32" Background="Transparent"
-                                 Foreground="{DynamicResource TextPrimary}" BorderThickness="0"
-                                 CaretBrush="{DynamicResource TextPrimary}" Padding="10,6" FontSize="13"
-                                 VerticalContentAlignment="Center" TextChanged="SearchBox_TextChanged"/>
-
-						<TextBlock x:Name="SearchPlaceholderText" Text="Вбейте, чтобы найти..."
-                                   Foreground="{DynamicResource TextSecondary}" FontSize="12.5"
-                                   Opacity="0.72" Margin="12,0,10,0" VerticalAlignment="Center"
-                                   IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
-					</Grid>
-				</Border>
-
-				<!-- Фильтры библиотеки (современная карусель) -->
-				<Grid x:Name="FiltersCarouselHost" DockPanel.Dock="Top" Margin="0,0,4,8"
-                      Background="Transparent" ClipToBounds="True"
-                      MouseEnter="FiltersCarouselHost_MouseEnter"
-                      MouseLeave="FiltersCarouselHost_MouseLeave">
-					<Grid.Resources>
-						<Style x:Key="FilterNavChevronStyle" TargetType="Button">
-							<Setter Property="Width" Value="24"/>
-							<Setter Property="Height" Value="24"/>
-							<Setter Property="Background" Value="Transparent"/>
-							<Setter Property="BorderBrush" Value="Transparent"/>
-							<Setter Property="BorderThickness" Value="0"/>
-							<Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
-							<Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-							<Setter Property="Cursor" Value="Hand"/>
-							<Setter Property="VerticalAlignment" Value="Center"/>
-							<Setter Property="Opacity" Value="0"/>
-							<Setter Property="IsHitTestVisible" Value="False"/>
-							<Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
-							<Setter Property="RenderTransform">
-								<Setter.Value>
-									<ScaleTransform ScaleX="1" ScaleY="1"/>
-								</Setter.Value>
-							</Setter>
-							<Setter Property="Template">
-								<Setter.Value>
-									<ControlTemplate TargetType="Button">
-										<Grid x:Name="BtnRoot" Background="Transparent" RenderTransformOrigin="0.5,0.5">
-											<Grid.RenderTransform>
-												<ScaleTransform ScaleX="1" ScaleY="1"/>
-											</Grid.RenderTransform>
-											<Border x:Name="PillBg"
-                                                    Background="{DynamicResource BgElevated}"
-                                                    BorderBrush="{DynamicResource BorderControl}"
-                                                    BorderThickness="1"
-                                                    CornerRadius="12"
-                                                    Opacity="0"/>
-											<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-										</Grid>
-										<ControlTemplate.Triggers>
-											<Trigger Property="IsMouseOver" Value="True">
-												<Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
-												<Trigger.EnterActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="PillBg" Storyboard.TargetProperty="Opacity" To="0.92" Duration="0:0:0.16"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.EnterActions>
-												<Trigger.ExitActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="PillBg" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.ExitActions>
-											</Trigger>
-											<Trigger Property="IsPressed" Value="True">
-												<Trigger.EnterActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="BtnRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="0.86" Duration="0:0:0.07"/>
-															<DoubleAnimation Storyboard.TargetName="BtnRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="0.86" Duration="0:0:0.07"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.EnterActions>
-												<Trigger.ExitActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="BtnRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="1.0" Duration="0:0:0.20"/>
-															<DoubleAnimation Storyboard.TargetName="BtnRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="1.0" Duration="0:0:0.20"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.ExitActions>
-											</Trigger>
-										</ControlTemplate.Triggers>
-									</ControlTemplate>
-								</Setter.Value>
-							</Setter>
-						</Style>
-
-						<Style x:Key="FilterChipButtonStyle" TargetType="Button">
-							<Setter Property="MinWidth" Value="63"/>
-							<Setter Property="Padding" Value="9,6"/>
-							<Setter Property="Margin" Value="2,0"/>
-							<Setter Property="BorderBrush" Value="Transparent"/>
-							<Setter Property="BorderThickness" Value="1"/>
-							<Setter Property="FontSize" Value="10.5"/>
-							<Setter Property="FontWeight" Value="SemiBold"/>
-							<Setter Property="Cursor" Value="Hand"/>
-							<Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-							<Setter Property="RenderTransformOrigin" Value="0.5,0.5"/>
-							<Setter Property="RenderTransform">
-								<Setter.Value>
-									<ScaleTransform ScaleX="1" ScaleY="1"/>
-								</Setter.Value>
-							</Setter>
-							<Setter Property="Template">
-								<Setter.Value>
-									<ControlTemplate TargetType="Button">
-										<Grid x:Name="ChipRoot" RenderTransformOrigin="0.5,0.5">
-											<Grid.RenderTransform>
-												<ScaleTransform ScaleX="1" ScaleY="1"/>
-											</Grid.RenderTransform>
-											<Border Background="{TemplateBinding Background}"
-                                                    BorderBrush="{TemplateBinding BorderBrush}"
-                                                    BorderThickness="{TemplateBinding BorderThickness}"
-                                                    CornerRadius="7"
-                                                    SnapsToDevicePixels="True"/>
-											<Border x:Name="HoverWash"
-                                                    Background="{DynamicResource TextPrimary}"
-                                                    CornerRadius="7"
-                                                    Opacity="0"
-                                                    IsHitTestVisible="False"/>
-											<ContentPresenter Margin="{TemplateBinding Padding}"
-                                                              HorizontalAlignment="Center"
-                                                              VerticalAlignment="Center"/>
-										</Grid>
-										<ControlTemplate.Triggers>
-											<Trigger Property="IsMouseOver" Value="True">
-												<Trigger.EnterActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="HoverWash" Storyboard.TargetProperty="Opacity" To="0.075" Duration="0:0:0.15"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.EnterActions>
-												<Trigger.ExitActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="HoverWash" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.ExitActions>
-											</Trigger>
-											<Trigger Property="IsPressed" Value="True">
-												<Trigger.EnterActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="ChipRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="0.93" Duration="0:0:0.07"/>
-															<DoubleAnimation Storyboard.TargetName="ChipRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="0.93" Duration="0:0:0.07"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.EnterActions>
-												<Trigger.ExitActions>
-													<BeginStoryboard>
-														<Storyboard>
-															<DoubleAnimation Storyboard.TargetName="ChipRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleX)" To="1.0" Duration="0:0:0.20"/>
-															<DoubleAnimation Storyboard.TargetName="ChipRoot" Storyboard.TargetProperty="RenderTransform.(ScaleTransform.ScaleY)" To="1.0" Duration="0:0:0.20"/>
-														</Storyboard>
-													</BeginStoryboard>
-												</Trigger.ExitActions>
-											</Trigger>
-										</ControlTemplate.Triggers>
-									</ControlTemplate>
-								</Setter.Value>
-							</Setter>
-						</Style>
-					</Grid.Resources>
-
-					<ScrollViewer x:Name="FiltersScrollViewer"
-                                  Background="Transparent"
-                                  HorizontalScrollBarVisibility="Hidden"
-                                  VerticalScrollBarVisibility="Disabled"
-                                  CanContentScroll="False"
-                                  ScrollChanged="FiltersScrollViewer_ScrollChanged"
-                                  PreviewMouseWheel="FiltersScrollViewer_PreviewMouseWheel">
-						<ScrollViewer.OpacityMask>
-							<LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-								<GradientStop Offset="0.0" Color="#FF000000"/>
-								<GradientStop Offset="0.13" Color="#FF000000"/>
-								<GradientStop Offset="0.87" Color="#FF000000"/>
-								<GradientStop Offset="1.0" Color="#FF000000"/>
-							</LinearGradientBrush>
-						</ScrollViewer.OpacityMask>
-
-						<StackPanel x:Name="FiltersStripPanel"
-                                    Orientation="Horizontal"
-                                    Background="Transparent"
-                                    Margin="0,2,0,2"
-                                    ButtonBase.Click="FiltersStripPanel_ButtonClick">
-							<StackPanel.RenderTransform>
-								<TranslateTransform X="0" Y="0"/>
-							</StackPanel.RenderTransform>
-
-							<Button x:Name="BtnFilterInstalled" Content="Установлено"
-                                    Style="{StaticResource FilterChipButtonStyle}"
-                                    Background="{DynamicResource BgSelected}" Foreground="{DynamicResource TextPrimary}"
-                                    ToolTip="Только полностью установленные игры (по StateFlags Steam)"
-                                    Click="BtnFilterInstalled_Click"/>
-
-							<Button x:Name="BtnFilterAll" Content="Все"
-                                    Style="{StaticResource FilterChipButtonStyle}"
-                                    Background="{DynamicResource BgElevated}" Foreground="{DynamicResource TextSecondary}"
-                                    ToolTip="Все игры, найденные в локальных данных Steam. Список может быть неполным и не равен полному списку покупок аккаунта."
-                                    Click="BtnFilterAll_Click"/>
-
-							<Button x:Name="BtnFilterShared" Content="Чужие"
-                                    Style="{StaticResource FilterChipButtonStyle}"
-                                    Background="{DynamicResource BgElevated}" Foreground="{DynamicResource TextSecondary}"
-                                    ToolTip="Игры, у которых подтверждён или предполагается доступ с другого Steam-аккаунта. Проверка уточняется после подключения."
-                                    Click="BtnFilterShared_Click"/>
-
-							<Button x:Name="BtnFilterDemos" Content="Demo"
-                                    Style="{StaticResource FilterChipButtonStyle}"
-                                    Background="{DynamicResource BgElevated}" Foreground="{DynamicResource TextSecondary}"
-                                    ToolTip="Демо-версии, определённые по типу приложения в Steam Store."
-                                    Click="BtnFilterDemos_Click"/>
-						</StackPanel>
-					</ScrollViewer>
-
-					<Button x:Name="BtnFilterScrollLeft"
-                            Style="{StaticResource FilterNavChevronStyle}"
-                            HorizontalAlignment="Left" Margin="1,0,0,0" Panel.ZIndex="2"
-                            ToolTip="Прокрутить фильтры влево"
-                            Click="BtnFilterScrollLeft_Click">
-						<Path Data="M 5.5 0.8 L 1 5.3 L 5.5 9.8"
-                              Margin="-1,0,0,0"
-                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                              StrokeThickness="1.7"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-					</Button>
-
-					<Button x:Name="BtnFilterScrollRight"
-                            Style="{StaticResource FilterNavChevronStyle}"
-                            HorizontalAlignment="Right" Margin="0,0,1,0" Panel.ZIndex="2"
-                            ToolTip="Прокрутить фильтры вправо"
-                            Click="BtnFilterScrollRight_Click">
-						<Path Data="M 1 0.8 L 5.5 5.3 L 1 9.8"
-                              Margin="1,0,0,0"
-                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
-                              StrokeThickness="1.7"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-					</Button>
-				</Grid>
-
-				<!-- Подвал боковой панели -->
-				<Border DockPanel.Dock="Bottom"
-                        Margin="0,6,4,0"
-                        Padding="4,6,0,0"
-                        Background="Transparent"
-                        BorderBrush="{DynamicResource BorderSubtle}"
-                        BorderThickness="0">
-					<Grid>
-						<Grid.ColumnDefinitions>
-							<ColumnDefinition Width="36"/>
-							<ColumnDefinition Width="*"/>
-							<ColumnDefinition Width="36"/>
-						</Grid.ColumnDefinitions>
-
-						<TextBlock x:Name="LibraryStatusText"
-								   Grid.Column="1"
-								   Text="Поиск игр Steam..."
-								   FontSize="10.5"
-								   Foreground="{DynamicResource TextSecondary}"
-								   Opacity="0.76"
-								   TextAlignment="Center"
-								   HorizontalAlignment="Stretch"
-								   VerticalAlignment="Center"
-								   TextWrapping="Wrap"
-								   MaxHeight="42"
-								   IsHitTestVisible="False"/>
-
-						<Button x:Name="BtnSettings"
-								Grid.Column="2"
-								Content="&#xE713;"
-								Width="36" Height="36"
-								HorizontalAlignment="Right"
-								VerticalAlignment="Center"
-								Background="Transparent"
-								BorderBrush="Transparent" BorderThickness="0"
-								Foreground="{DynamicResource TextSecondary}"
-								FontFamily="Segoe MDL2 Assets" FontSize="16" Opacity="0.92"
-								FocusVisualStyle="{x:Null}" Cursor="Hand"
-								ToolTip="Настройки приложения"
-								Click="BtnSettings_Click">
-							<Button.Template>
-								<ControlTemplate TargetType="Button">
-									<Border x:Name="SettingsButtonChrome" Background="Transparent"
-											BorderBrush="Transparent" BorderThickness="1" CornerRadius="10">
-										<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-														  RecognizesAccessKey="True"/>
-									</Border>
-									<ControlTemplate.Triggers>
-										<Trigger Property="IsMouseOver" Value="True">
-											<Setter TargetName="SettingsButtonChrome" Property="Background" Value="{DynamicResource BgHover}"/>
-											<Setter TargetName="SettingsButtonChrome" Property="BorderBrush" Value="{DynamicResource BorderSubtle}"/>
-											<Setter Property="Foreground" Value="{DynamicResource AccentBlue}"/>
-										</Trigger>
-										<Trigger Property="IsPressed" Value="True">
-											<Setter TargetName="SettingsButtonChrome" Property="Background" Value="{DynamicResource BgSelected}"/>
-											<Setter Property="Foreground" Value="{DynamicResource AccentBlue}"/>
-										</Trigger>
-										<Trigger Property="IsEnabled" Value="False">
-											<Setter Property="Opacity" Value="0.45"/>
-										</Trigger>
-									</ControlTemplate.Triggers>
-								</ControlTemplate>
-							</Button.Template>
-						</Button>
-					</Grid>
-				</Border>
+                <Button x:Name="BtnAuthorLink" DockPanel.Dock="Top" Margin="36,-4,4,12" Height="36"
+                        HorizontalAlignment="Left" ToolTip="Achievement Launcher на GitHub • Guy3489" Cursor="Hand" Click="BtnAuthorLink_Click">
+                    <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
+                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                        <Image Width="32" Height="32" Source="/AchievementLauncher;component/Assets/AchievementLauncher.ico"/>
+                        <TextBlock Text="Achievement Launcher" Margin="9,0,0,0" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+                <Grid DockPanel.Dock="Top" Margin="2,0,6,8">
+                    <TextBox x:Name="SearchBox" Style="{StaticResource Field}" Padding="31,0,30,0"
+                             AutomationProperties.Name="Поиск игр" TextChanged="SearchBox_TextChanged"/>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Margin="11,0,0,0" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <TextBlock x:Name="SearchPlaceholderText" Text="Игра или AppID" Margin="32,0,26,0" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="13" Foreground="{DynamicResource TextSecondary}"/>
+                    <Button x:Name="ClearGames" Content="×" Style="{StaticResource CloseIconButton}" Visibility="Collapsed"
+                            HorizontalAlignment="Right" ToolTip="Очистить поиск" Click="ClearGames_Click"/>
+                </Grid>
+                <UniformGrid DockPanel.Dock="Top" Columns="2" Margin="0,0,4,9">
+                    <Button x:Name="BtnFilterInstalled" Style="{StaticResource LibraryFilter}" Content="Установлены" Click="BtnFilterInstalled_Click"/>
+                    <Button x:Name="BtnFilterAll" Style="{StaticResource LibraryFilter}" Content="Все игры" Click="BtnFilterAll_Click"/>
+                    <Button x:Name="BtnFilterShared" Style="{StaticResource LibraryFilter}" Content="Чужие" ToolTip="Игры из библиотек других аккаунтов" Click="BtnFilterShared_Click"/>
+                    <Button x:Name="BtnFilterDemos" Style="{StaticResource LibraryFilter}" Content="Демо" Click="BtnFilterDemos_Click"/>
+                </UniformGrid>
+                <StackPanel DockPanel.Dock="Bottom" Margin="2,6,6,0">
+                    <Button x:Name="ActiveGameButton" Visibility="Collapsed" Style="{StaticResource ConnectAction}" Margin="0,0,0,6" Click="ActiveGame_Click" ToolTip="Перейти к запущенной игре"><TextBlock x:Name="ActiveGameLabel" MaxWidth="215" TextTrimming="CharacterEllipsis"/></Button>
+                    <TextBlock x:Name="LibraryStatusText" Text="Поиск игр Steam…" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                               TextWrapping="Wrap" Margin="0,0,0,9"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Button x:Name="RouteButton" Content="Мой маршрут" Click="OpenRoute_Click" Style="{StaticResource ConnectAction}" Padding="4,0" Margin="0,0,3,0" ToolTip="Цели для Steam и других игр"/>
+                        <Button x:Name="BtnSettings" Grid.Column="1" Click="BtnSettings_Click" Style="{StaticResource BtnSecondaryAction}" Padding="4,0" Margin="3,0,0,0" ToolTip="Настройки (Ctrl+,)">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBlock Text="Настройки"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
 
 				<!-- Список игр -->
 				<Grid>
@@ -1033,11 +690,20 @@
 												</Style.Triggers>
 											</Style>
 										</Border.Style>
-										<TextBlock Text="ЧУЖАЯ БИБЛИОТЕКА" FontSize="9" FontWeight="Bold" Foreground="#FFD166"/>
+                                <TextBlock Text="ЧУЖАЯ" FontSize="9" FontWeight="Bold" Foreground="#FFD166" ToolTip="Библиотека другого аккаунта"/>
 									</Border>
-
-									<StackPanel>
-										<TextBlock Text="{Binding Name}" FontWeight="Medium" FontSize="13"
+                                <Button DockPanel.Dock="Left" Background="{DynamicResource BgSelected}" Width="36" Height="36" Margin="0,0,9,0"
+                                        ToolTip="Характеристики и обсуждения" Cursor="Hand" Click="GameInfo_Click" AutomationProperties.Name="{Binding Name}">
+                                    <Button.Template><ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" CornerRadius="8" Padding="2"><ContentPresenter/></Border>
+                                    </ControlTemplate></Button.Template>
+                                    <Grid>
+                                        <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                        <Image Loaded="LibraryIcon_Loaded" DataContextChanged="LibraryIcon_Changed" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                    </Grid>
+                                </Button>
+                                <StackPanel VerticalAlignment="Center" Background="Transparent" MouseLeftButtonUp="GameName_Click">
+                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="Medium" FontSize="13"
                                                    Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
 										<StackPanel Orientation="Horizontal" Margin="0,2,0,0">
 											<TextBlock Text="{Binding AppId, StringFormat='AppID: {0}'}"
@@ -1051,6 +717,10 @@
 							</DataTemplate>
 						</ListBox.ItemTemplate>
 					</ListBox>
+                    <StackPanel x:Name="LibraryEmpty" VerticalAlignment="Center" Visibility="Collapsed">
+                        <TextBlock x:Name="LibraryEmptyText" Text="Здесь пока нет игр" TextAlignment="Center" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8"/>
+                        <Button Content="Показать все игры" HorizontalAlignment="Center" Style="{StaticResource BtnSecondaryAction}" Click="ShowAllGames_Click"/>
+                    </StackPanel>
 				</Grid>
 			</DockPanel>
 		</Border>
@@ -1064,20 +734,16 @@
 				<RowDefinition Height="*"/>
 			</Grid.RowDefinitions>
 
-			<!-- Шапка выбранной игры -->
-			<Border Grid.Row="0" Background="{DynamicResource BgPanel}"
-                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1"
-                    CornerRadius="10" Padding="14" Margin="0,0,0,10">
-				<Grid>
-					<Grid.ColumnDefinitions>
-						<ColumnDefinition Width="Auto"/>
-						<ColumnDefinition Width="*"/>
-					</Grid.ColumnDefinitions>
-
-					<Border Grid.Column="0" CornerRadius="8" Background="{DynamicResource BgBannerSlot}"
-                            Width="260" Height="122" ClipToBounds="True" Margin="0,0,20,0"
-                            BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-						<Grid x:Name="BannerHost" ClipToBounds="True">
+            <Border Grid.Row="0" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}"
+                    BorderThickness="1" CornerRadius="12" Padding="12" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Button x:Name="CoverSlot" Click="GameInfo_Click" Cursor="Hand" ToolTip="Характеристики и обсуждения" AutomationProperties.Name="Открыть карточку игры" Width="166" Height="88" Margin="0,0,14,0" VerticalAlignment="Center">
+                        <Button.Template><ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate></Button.Template>
+                        <Border Width="166" Height="88" CornerRadius="8" ClipToBounds="True"
+                            Background="{DynamicResource BgBannerSlot}" VerticalAlignment="Center">
+                        <Grid x:Name="BannerHost" ClipToBounds="True">
+                            <Image Width="46" Height="46" Source="/AchievementLauncher;component/Assets/AchievementLauncher.ico" Opacity="0.58"/>
 							<Image x:Name="GameBannerBackdrop" Stretch="UniformToFill" Opacity="0.35"
                                    HorizontalAlignment="Center" VerticalAlignment="Center"
                                    RenderOptions.BitmapScalingMode="LowQuality">
@@ -1093,63 +759,39 @@
 									<TranslateTransform x:Name="GameBannerTranslate" X="0" Y="0"/>
 								</Image.RenderTransform>
 							</Image>
-						</Grid>
-					</Border>
-
-					<StackPanel Grid.Column="1" VerticalAlignment="Center">
-						<Grid>
-							<Grid.ColumnDefinitions>
-								<ColumnDefinition Width="*"/>
-								<ColumnDefinition Width="Auto"/>
-							</Grid.ColumnDefinitions>
-
-							<TextBlock x:Name="SelectedGameTitle" Grid.Column="0" Text="Выберите игру слева"
-                                       FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,12,0"/>
-
-							<Button x:Name="BtnBackToGames" Grid.Column="1" Content="← К списку игр"
-                                    Height="30" Padding="12,0" FontSize="12" FontWeight="SemiBold"
-                                    Visibility="Collapsed" Cursor="Hand" ToolTip="Открыть список игр"
-                                    Style="{StaticResource BtnSecondaryAction}" Click="BtnBackToGames_Click"/>
-						</Grid>
-
-						<TextBlock x:Name="GameMetaText" Text="" FontSize="12"
-                                   Foreground="{DynamicResource AccentBlue}" Margin="0,4,0,8"/>
-						<TextBlock x:Name="GameDescriptionText"
-                                   Text="Описание игры и список её достижений появятся здесь."
-                                   FontSize="13" Foreground="{DynamicResource TextDescription}" LineHeight="18"
-                                   TextWrapping="Wrap" MaxHeight="56" TextTrimming="CharacterEllipsis"/>
-						<TextBlock x:Name="StatusText" Text="Готов к работе"
-                                   FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,10,0,0"
-                                   TextWrapping="Wrap" TextTrimming="None"/>
-						<TextBlock x:Name="CrashWarningText"
-                                   Text="Статус доступа уточняется после подключения к Steam."
-                                   FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"
-                                   TextWrapping="Wrap" TextTrimming="None" Visibility="Collapsed"/>
-					</StackPanel>
-				</Grid>
-			</Border>
-
-			<!-- Компактная панель достижений с выпадающим меню «Действия ▾» -->
-			<Border Grid.Row="1" Margin="0,0,0,8" Padding="10,6" CornerRadius="8" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-				<DockPanel LastChildFill="False">
-					<CheckBox x:Name="ChkGlobalStats" DockPanel.Dock="Left" Content="Глобальная статистика" IsChecked="True" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" Checked="ChkGlobalStats_Changed" Unchecked="ChkGlobalStats_Changed"/>
-					<Button x:Name="BtnActionsMenu" DockPanel.Dock="Right" Content="Действия ▾" Height="26" Padding="10,0" FontSize="11.5" Style="{StaticResource BtnSecondaryAction}" Click="BtnActionsMenu_Click">
-						<Button.ContextMenu>
-							<ContextMenu x:Name="ActionsContextMenu" Placement="Custom" CustomPopupPlacementCallback="ActionsMenu_CustomPopupPlacement" Style="{StaticResource DarkContextMenuStyle}">
-    <MenuItem Header="Выбрать видимые" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Выделить все достижения, которые сейчас отображаются в списке" Click="BtnSelectVisibleAchievements_Click"/>
-    <MenuItem Header="Снять выбор" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Снять выделение со всех строк достижений" Click="BtnClearAchievementsSelection_Click"/>
-    <MenuItem Header="Открыть выбранные" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Отметить как открытые только выделенные достижения" Click="BtnUnlockSelected_Click"/>
-    <Separator Background="{DynamicResource BorderSubtle}" Margin="4,4" Height="1"/>
-    <MenuItem x:Name="MenuConnectGame" Style="{StaticResource DarkMenuItemStyle}" Click="BtnConnectGame_Click"/>
-    <MenuItem x:Name="MenuLaunchManual" Header="Запустить игру" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Запустить игру через Steam (при наличии лицензии)" Click="BtnLaunchGameManual_Click"/>
+                            <Canvas x:Name="SeasonEffectsCanvas" IsHitTestVisible="False" ClipToBounds="True"/>
+                        </Grid>
+                    </Border>
+                    </Button>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <DockPanel>
+                            <Button x:Name="BtnBackToGames" DockPanel.Dock="Right" Content="← Игры" Style="{StaticResource BtnSecondaryAction}" Padding="8,0" Height="27" Visibility="Collapsed" Click="BtnBackToGames_Click"/>
+                            <TextBlock x:Name="SelectedGameTitle" Text="Выберите игру" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </DockPanel>
+                        <TextBlock x:Name="GameMetaText" Text="Для игр вне Steam откройте «Мой маршрут»" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}"/>
+                        <TextBlock x:Name="GameDescriptionText" Text="Выберите игру в библиотеке, чтобы посмотреть достижения." FontSize="12.5"
+                                   Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="17" MaxHeight="35" Foreground="{DynamicResource TextDescription}"
+                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis"/>
+                        <WrapPanel Margin="0,9,0,0" ItemHeight="34">
+                            <Button x:Name="BtnConnectGame" Content="Подключиться" Click="BtnConnectGame_Click" Style="{StaticResource ConnectAction}"
+                                    ToolTip="Загрузить прогресс и открыть управление достижениями Steam" Padding="11,0" Margin="0,0,6,0"/>
+                            <Button x:Name="BtnLaunchManual" Content="Запустить игру" Style="{StaticResource BtnSecondaryAction}" Padding="10,0" Margin="0,0,6,0"
+                                    ToolTip="Запустить выбранную игру в Steam" Click="BtnLaunchGameManual_Click"/>
+                            <Button x:Name="BtnActionsMenu" Content="Ещё ▾" Padding="10,0" Style="{StaticResource BtnSecondaryAction}" Click="BtnActionsMenu_Click">
+                                <Button.ContextMenu>
+                                    <ContextMenu x:Name="ActionsContextMenu" Placement="Custom" CustomPopupPlacementCallback="ActionsMenu_CustomPopupPlacement" Style="{StaticResource DarkContextMenuStyle}">
+                                        <MenuItem Header="Мой маршрут" Style="{StaticResource DarkMenuItemStyle}" Click="OpenRoute_Click"/>
     <MenuItem Header="Открыть в библиотеке Steam" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Перейти к карточке игры в вашей библиотеке клиента Steam" Click="BtnOpenSteamLibrary_Click"/>
     <MenuItem Header="Страница в магазине" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Открыть страницу игры в магазине Steam" Click="BtnOpenStorePage_Click"/>
-</ContextMenu>
-						</Button.ContextMenu>
-					</Button>
-				</DockPanel>
-			</Border>
+                                        <Separator Margin="4" Height="1" Background="{DynamicResource BorderSubtle}"/>
+                                        <MenuItem Header="Настройки" Style="{StaticResource DarkMenuItemStyle}" Click="BtnSettings_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                        </WrapPanel>
+                    </StackPanel>
+                </Grid>
+            </Border>
 
 			<!-- Панель закреплённого достижения -->
 			<Border x:Name="PinnedAchievementBar"
@@ -1203,34 +845,63 @@
 						<RowDefinition Height="Auto"/>
 					</Grid.RowDefinitions>
 
-					<Border Grid.Row="0" Background="{DynamicResource BgMain}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="6,4,8,0">
-						<DockPanel LastChildFill="True">
-							<StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-								<RadioButton x:Name="TabAchievements" Content="Достижения" Style="{StaticResource DarkRadioTabStyle}" IsChecked="True" GroupName="MainAreaTabs" Margin="0,0,6,0" Checked="MainAreaTab_Changed"/>
-								<RadioButton x:Name="TabDiscussions" Content="Обсуждения" Style="{StaticResource DarkRadioTabStyle}" GroupName="MainAreaTabs" Margin="0,0,6,0" Checked="MainAreaTab_Changed"/>
-								<RadioButton x:Name="TabVideos" Content="Официальный трейлер" Style="{StaticResource DarkRadioTabStyle}" GroupName="MainAreaTabs" Margin="0,0,6,0" Checked="MainAreaTab_Changed"/>
-							</StackPanel>
+                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="5,2,8,0">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                <RadioButton x:Name="TabAchievements" Content="Достижения" Style="{StaticResource DarkRadioTabStyle}" IsChecked="True" GroupName="MainAreaTabs" Checked="MainAreaTab_Changed"/>
+                                <RadioButton x:Name="TabGameInfo" Content="Об игре" Style="{StaticResource DarkRadioTabStyle}" GroupName="MainAreaTabs" Checked="MainAreaTab_Changed"/>
+                                <RadioButton x:Name="TabVideos" Content="Трейлер" ToolTip="Официальный трейлер" Style="{StaticResource DarkRadioTabStyle}" GroupName="MainAreaTabs" Checked="MainAreaTab_Changed"/>
+                            </StackPanel>
+                            <Grid>
+                                <CheckBox x:Name="ChkGlobalStats" Content="Редкость" ToolTip="Показать глобальную статистику Steam" IsChecked="True" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                          Visibility="{Binding IsChecked, ElementName=TabAchievements, Converter={StaticResource BoolToVisConverter}}" Checked="ChkGlobalStats_Changed" Unchecked="ChkGlobalStats_Changed"/>
+                                <StackPanel x:Name="VideoActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Visibility="{Binding IsChecked, ElementName=TabVideos, Converter={StaticResource BoolToVisConverter}}">
+                                    <Button Content="↻" AutomationProperties.Name="Повторить" ToolTip="Заново загрузить трейлер" FontSize="17" Width="32" Height="29" Padding="0" Style="{StaticResource BtnSecondaryAction}" Click="VideoRetry_Click"/>
+                                    <Button Content="YouTube" ToolTip="Найти официальный трейлер на YouTube" Margin="5,0" Padding="9,0" Height="29" Click="VideoSearch_Click" Style="{StaticResource BtnSecondaryAction}"/>
+                                    <Button Content="Steam" ToolTip="Страница игры в Steam" Padding="9,0" Height="29" Click="VideoStore_Click" Style="{StaticResource BtnSecondaryAction}"/>
+                                </StackPanel>
+                            </Grid>
+                        </DockPanel>
+                    </Border>
 
-							<StackPanel x:Name="AchInlineToolbar" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,0,4">
-								<ComboBox x:Name="AchSortCombo" Style="{StaticResource ThemeComboBoxStyle}" Width="160" Height="24" Margin="0,0,6,0" SelectionChanged="AchSortCombo_SelectionChanged">
-									<ComboBoxItem Content="Без фильтра" Tag="Default" IsSelected="True"/>
+                    <Grid x:Name="AchievementsTabContent" Grid.Row="1">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <StackPanel x:Name="AchInlineToolbar" Margin="10,9,10,5">
+                            <DockPanel>
+                                <Button x:Name="BtnSelection" DockPanel.Dock="Right" Content="Выбор ▾" Padding="9,0" Height="32" Style="{StaticResource BtnSecondaryAction}" Click="BtnActionsMenu_Click">
+                                    <Button.ContextMenu>
+                                        <ContextMenu Style="{StaticResource DarkContextMenuStyle}">
+    <MenuItem Header="Выбрать видимые" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Выделить все достижения, которые сейчас отображаются в списке" Click="BtnSelectVisibleAchievements_Click"/>
+    <MenuItem Header="Снять выбор" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Снять выделение со всех строк достижений" Click="BtnClearAchievementsSelection_Click"/>
+    <MenuItem Header="Открыть выбранные" Style="{StaticResource DarkMenuItemStyle}" ToolTip="Отметить как открытые только выделенные достижения" Click="BtnUnlockSelected_Click"/>
+                                        </ContextMenu>
+                                    </Button.ContextMenu>
+                                </Button>
+                                <ComboBox x:Name="AchSortCombo" DockPanel.Dock="Right" Style="{StaticResource ThemeComboBoxStyle}" Width="150" Height="32" Margin="8,0" SelectionChanged="AchSortCombo_SelectionChanged" ToolTip="Фильтр и порядок">
+                                    <ComboBoxItem Content="Все достижения" Tag="Default" IsSelected="True"/>
 									<ComboBoxItem Content="Открытые" Tag="FilterUnlocked"/>
 									<ComboBoxItem Content="Закрытые" Tag="FilterLocked"/>
 									<ComboBoxItem Content="DLC" Tag="FilterDlc"/>
-								</ComboBox>
-
-								<Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" CornerRadius="6" Width="190" Height="24">
-									<Grid>
-										<TextBox x:Name="AchSearchBox" Background="Transparent" Foreground="{DynamicResource TextPrimary}" CaretBrush="{DynamicResource TextPrimary}" BorderThickness="0" Padding="8,0" FontSize="12" VerticalContentAlignment="Center" TextChanged="AchSearchBox_TextChanged"/>
-										<TextBlock x:Name="AchSearchPlaceholder" Text="Поиск..." Foreground="{DynamicResource TextSecondary}" Opacity="0.72" FontSize="11.5" Margin="9,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
-									</Grid>
-								</Border>
-							</StackPanel>
-						</DockPanel>
-					</Border>
-
-					<Grid x:Name="AchievementsTabContent" Grid.Row="1">
-						<ListView x:Name="AchievementsList" Background="Transparent" BorderThickness="0" SelectionMode="Extended">
+                                    <ComboBoxItem Content="По алфавиту" Tag="NameAsc"/>
+                                    <ComboBoxItem Content="Сначала редкие" Tag="RarityAsc"/>
+                                    <ComboBoxItem Content="Сначала частые" Tag="RarityDesc"/>
+                                    <ComboBoxItem Content="Сначала новые" Tag="UnlockTimeDesc"/>
+                                </ComboBox>
+                                <Grid>
+                                    <TextBox x:Name="AchSearchBox" Style="{StaticResource Field}" Padding="10,0,30,0" Height="32" TextChanged="AchSearchBox_TextChanged" AutomationProperties.Name="Поиск достижений"/>
+                                    <TextBlock x:Name="AchSearchPlaceholder" Text="Найти достижение" Foreground="{DynamicResource TextSecondary}" FontSize="12.5" Margin="11,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
+                                    <Button x:Name="ClearAchievementsSearch" Content="×" Style="{StaticResource CloseIconButton}" Visibility="Collapsed" HorizontalAlignment="Right" ToolTip="Очистить поиск" Click="ClearAchievementSearch_Click"/>
+                                </Grid>
+                            </DockPanel>
+                            <TextBlock x:Name="StatusText" Text="Подключитесь к игре, чтобы загрузить прогресс." FontSize="12" Foreground="{DynamicResource TextSecondary}" Margin="2,6,2,0" TextWrapping="Wrap" MaxHeight="34" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+						<TextBlock x:Name="CrashWarningText"
+                                   Text="Статус доступа уточняется после подключения к Steam."
+                                   FontSize="10.5" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"
+                                   TextWrapping="Wrap" TextTrimming="None" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <ListView x:Name="AchievementsList" Tag="{Binding IsEnabled, ElementName=BtnSave}" Grid.Row="1" Background="Transparent" BorderThickness="0" SelectionMode="Extended"
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
 							<ListView.ItemTemplate>
 								<DataTemplate>
 									<Grid>
@@ -1241,7 +912,7 @@
 											<ColumnDefinition Width="Auto"/>
 										</Grid.ColumnDefinitions>
 
-										<CheckBox Grid.Column="0" IsChecked="{Binding IsUnlocked, Mode=TwoWay, FallbackValue=False, TargetNullValue=False}"
+										<CheckBox Grid.Column="0" IsEnabled="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListView}, FallbackValue=False}" IsChecked="{Binding IsUnlocked, Mode=TwoWay, FallbackValue=False, TargetNullValue=False}"
 												  Style="{StaticResource DarkCheckBox}"
 												  VerticalAlignment="Center" Margin="0,0,10,0"/>
 
@@ -1283,14 +954,13 @@
 										</Border>
 
 										<StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,12,0">
-											<StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-												<TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13.5"
-														   Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-												<Border Background="#2A3444" CornerRadius="4" Padding="5,1" Margin="8,0,0,0"
+                                            <DockPanel>
+                                                <Border DockPanel.Dock="Right" Background="#2A3444" CornerRadius="4" Padding="5,1" Margin="8,0,0,0"
 														Visibility="{Binding IsDlcAchievement, Converter={StaticResource BoolToVisConverter}, FallbackValue=Collapsed}">
 													<TextBlock Text="DLC" FontSize="10" FontWeight="Bold" Foreground="#93C5FD"/>
 												</Border>
-											</StackPanel>
+                                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold" FontSize="13.5" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
 											<TextBlock Text="{Binding Description}" FontSize="12"
 													   Foreground="{DynamicResource TextSecondary}" TextWrapping="Wrap" Margin="0,2,0,0"
 													   Visibility="{Binding DataContext.ShowAchievementDescriptions, RelativeSource={RelativeSource AncestorType=ListView}, Converter={StaticResource BoolToVisConverter}, FallbackValue=Visible}"/>
@@ -1298,6 +968,8 @@
 
 										<StackPanel Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right">
 											<StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                                <Button Content="Гайд" Click="GuideForRow_Click" Style="{StaticResource BtnSecondaryAction}" Height="25" Padding="6,0" FontSize="11" Margin="0,0,4,0" ToolTip="Как получить это достижение"/>
+                                                <Button Content="+" Style="{StaticResource BtnSecondaryAction}" Height="25" Width="25" FontSize="16" Padding="0" Margin="0,0,4,0" ToolTip="Добавить в мой маршрут" Click="AddAchievementGoal_Click"/>
 												<Button Click="BtnTogglePinAchievement_Click"
 														Content="{Binding PinGlyph}"
 														Opacity="{Binding PinOpacity}"
@@ -1324,37 +996,88 @@
 								</DataTemplate>
 							</ListView.ItemTemplate>
 						</ListView>
-						<TextBlock x:Name="LaunchRequiredOverlayText" Text="ЗАПУСТИ ИГРУ ЧТОБЫ УВИДЕТЬ ДОСТИЖЕНИЯ" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="1" x:Name="LaunchRequiredOverlayText" Text="Выберите игру в библиотеке" Margin="16" Foreground="{DynamicResource TextSecondary}" TextAlignment="Center" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                        <Border Grid.Row="1" x:Name="NextPanel" Visibility="Collapsed" Panel.ZIndex="3" Margin="12,8,22,12" MaxWidth="440" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                                Background="{DynamicResource BgElevated}" CornerRadius="12" BorderBrush="{DynamicResource AccentBlue}" BorderThickness="1" Padding="12,10">
+                            <Border.Effect><DropShadowEffect BlurRadius="16" ShadowDepth="4" Opacity="0.35"/></Border.Effect>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Border Background="{DynamicResource BgBannerSlot}" CornerRadius="8" Width="50" Height="50" Margin="0,0,12,0">
+                                    <Grid>
+                                        <TextBlock Text="&#xECA7;" FontFamily="Segoe MDL2 Assets" FontSize="20" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        <Image Source="{Binding Icon}" Stretch="UniformToFill"/>
+                                    </Grid>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" MinWidth="166">
+                                    <TextBlock Text="Следующая цель" FontWeight="SemiBold" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
+                                    <TextBlock x:Name="NextTitle" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                    <TextBlock Text="{Binding Description}" MaxHeight="34" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{DynamicResource TextDescription}" ToolTip="{Binding Description}"/>
+                                    <TextBlock x:Name="NextReason" FontSize="11" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Margin="10,0,0,0">
+                                    <Button Content="×" ToolTip="Скрыть подсказку" Click="HideNext_Click" Style="{StaticResource CloseIconButton}" HorizontalAlignment="Right"/>
+                                    <Button x:Name="NextGuide" Content="Гайд" Style="{StaticResource ConnectAction}" Click="NextGuide_Click" Height="30" Padding="11,0" Margin="0,8,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
 					</Grid>
 
-					<Grid x:Name="DiscussionsTabContent" Grid.Row="1" Visibility="Collapsed">
-						<wv2:WebView2 x:Name="DiscussionsWebView" DefaultBackgroundColor="#181B20"/>
-					</Grid>
+                    <Grid x:Name="GameInfoContent" Grid.Row="1" Visibility="Collapsed">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                        <DockPanel Margin="8,4,8,6" LastChildFill="False">
+                            <Button DockPanel.Dock="Right" Content="Магазин ↗" Click="BtnOpenStorePage_Click" Padding="8,0" Height="29" Style="{StaticResource BtnSecondaryAction}"/>
+                            <RadioButton x:Name="TabSpecs" Content="Характеристики" GroupName="GameSections" IsChecked="True" Style="{StaticResource DarkRadioTabStyle}" Checked="GameSection_Changed"/>
+                            <RadioButton x:Name="TabDiscussions" Content="Обсуждения" GroupName="GameSections" Style="{StaticResource DarkRadioTabStyle}" Checked="GameSection_Changed"/>
+                        </DockPanel>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Visibility="{Binding IsChecked, ElementName=TabSpecs, Converter={StaticResource BoolToVisConverter}}">
+                            <StackPanel Margin="12,4,12,10">
+                                <TextBlock Text="{Binding Text, ElementName=GameDescriptionText}" TextWrapping="Wrap" FontSize="13.5" Foreground="{DynamicResource TextDescription}" Margin="3,0,3,12"/>
+                                <Border Background="{DynamicResource BgSelected}" CornerRadius="10" Padding="12" Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <DockPanel>
+                                            <Button x:Name="NextFromCard" Content="Гайд по цели" DockPanel.Dock="Right" Click="NextGuide_Click" Style="{StaticResource BtnSecondaryAction}" Height="29"/>
+                                            <TextBlock x:Name="PersonalStats" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"/>
+                                        </DockPanel>
+                                        <ProgressBar x:Name="PersonalBar" Height="5" Margin="0,8" Background="{DynamicResource BgElevated}" Foreground="{DynamicResource AccentBlue}" BorderThickness="0"/>
+                                        <TextBlock x:Name="HistoryText" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+                                    </StackPanel>
+                                </Border>
+                                <ItemsControl x:Name="GameFacts">
+                                    <ItemsControl.ItemTemplate><DataTemplate>
+                                        <Border Background="{DynamicResource BgAchItem}" CornerRadius="7" Padding="12,10" Margin="0,0,0,5">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="145"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Key}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" FontWeight="SemiBold" Margin="0,0,8,0"/>
+                                                <TextBlock Grid.Column="1" Text="{Binding Value}" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate></ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock x:Name="SpecsStatus" TextWrapping="Wrap" Margin="3,8" Foreground="{DynamicResource TextSecondary}"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <Grid x:Name="DiscussionsTabContent" Grid.Row="1" Visibility="{Binding IsChecked, ElementName=TabDiscussions, Converter={StaticResource BoolToVisConverter}}">
+                            <wv2:WebView2 x:Name="DiscussionsWebView" DefaultBackgroundColor="#181B20"/>
+                        </Grid>
+                    </Grid>
 
 					<Grid x:Name="VideosTabContent" Grid.Row="1" Visibility="Collapsed" Background="{DynamicResource BgPanel}">
-						<Grid.RowDefinitions>
-							<RowDefinition Height="Auto"/>
-							<RowDefinition Height="*"/>
-						</Grid.RowDefinitions>
-
-						<Border Grid.Row="0" Padding="12,8" Background="{DynamicResource BgMain}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1">
-                            <DockPanel LastChildFill="True">
-                                <Button DockPanel.Dock="Right" Content="В Steam" Click="VideoStore_Click" Style="{StaticResource BtnSecondaryAction}" Padding="12,3" Margin="6,0,0,0"/>
-                                <Button DockPanel.Dock="Right" Content="Повторить" Click="VideoRetry_Click" Style="{StaticResource BtnSecondaryAction}" Padding="12,3"/>
-                                <TextBlock x:Name="VideoStatusText" DockPanel.Dock="Right" FontSize="11" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="12,0"/>
-                                <TextBlock x:Name="VideoTitleText" Text="Официальный трейлер" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                            </DockPanel>
-						</Border>
-
-						<wv2:WebView2 x:Name="ReleaseVideoWebView" Grid.Row="1" DefaultBackgroundColor="#0F1115" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <TextBlock x:Name="VideoStatusText" FontSize="12" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center">
+                            <TextBlock.Style><Style TargetType="TextBlock">
+                                <Setter Property="Margin" Value="8,6"/>
+                                <Style.Triggers><Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger></Style.Triggers>
+                            </Style></TextBlock.Style>
+                        </TextBlock>
+                        <wv2:WebView2 x:Name="ReleaseVideoWebView" Grid.Row="1" DefaultBackgroundColor="#0F1115" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
 					</Grid>
 
 					<Border x:Name="AchievementsBottomBar" Grid.Row="2" Padding="10,7">
-						<StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-							<Button x:Name="BtnUnlockAll" Content="Открыть все" Style="{StaticResource BtnSecondaryAction}" Height="26" Margin="0,0,6,0" Click="BtnUnlockAll_Click"/>
-							<Button x:Name="BtnLockAll" Content="Сбросить все" Style="{StaticResource BtnDangerAction}" Height="26" Margin="0,0,6,0" Click="BtnLockAll_Click"/>
-							<Button x:Name="BtnSave" Content="Сохранить в Steam" Style="{StaticResource BtnPrimarySaveAction}" Height="26" Click="BtnSave_Click"/>
-						</StackPanel>
+                        <DockPanel LastChildFill="False">
+                            <Button x:Name="BtnLockAll" DockPanel.Dock="Left" Content="Сбросить все" Style="{StaticResource BtnDangerAction}" Height="32" Click="BtnLockAll_Click"/>
+                            <Button x:Name="BtnSave" DockPanel.Dock="Right" Content="Сохранить в Steam" Style="{StaticResource BtnPrimarySaveAction}" Height="32" Click="BtnSave_Click"/>
+                            <Button x:Name="BtnUnlockAll" DockPanel.Dock="Right" Content="Открыть все" Style="{StaticResource BtnSecondaryAction}" Height="32" Margin="0,0,8,0" Click="BtnUnlockAll_Click"/>
+                        </DockPanel>
 					</Border>
 				</Grid>
 			</Border>
@@ -1378,14 +1101,72 @@
 			</Button.Template>
 		</Button>
 
-		<!-- Слой сезонных эффектов (под оверлеем настроек) -->
-		<Canvas x:Name="SeasonEffectsCanvas"
-                Grid.ColumnSpan="2" Panel.ZIndex="40" IsHitTestVisible="False" ClipToBounds="True"/>
+
+        <Grid x:Name="RouteOverlay" Grid.ColumnSpan="2" Panel.ZIndex="55" Background="{DynamicResource BgOverlay}" Visibility="Collapsed" IsVisibleChanged="AnyOverlay_IsVisibleChanged">
+            <Border Width="660" MaxHeight="610" Margin="18" Background="{DynamicResource BgPanel}" Padding="22" CornerRadius="15" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" VerticalAlignment="Center">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
+                        <Button Content="×" Style="{StaticResource CloseIconButton}" DockPanel.Dock="Right" ToolTip="Закрыть" Click="CloseRoute_Click"/>
+                        <StackPanel>
+                            <TextBlock Text="Мой маршрут" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                            <TextBlock Text="Цели отмечаются вручную и сохраняются на этом ПК. Прогресс Steam не меняется." Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Content="Трейлер ↗" Click="RouteTrailer_Click" ToolTip="Найти ролик на YouTube" Margin="8,0,0,0" Style="{StaticResource BtnSecondaryAction}"/>
+                        <ComboBox x:Name="RouteGames" Style="{StaticResource ThemeComboBoxStyle}" Height="34" SelectionChanged="RouteGames_Changed" AutomationProperties.Name="Игра для маршрута"/>
+                    </DockPanel>
+                    <Border Background="{DynamicResource BgAchItem}" CornerRadius="9" DockPanel.Dock="Top" Padding="12" Margin="0,0,0,12">
+                        <StackPanel>
+                            <TextBlock Text="Добавить игру из другой библиотеки" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Добавить игру" Click="AddGame_Click" Style="{StaticResource BtnSecondaryAction}"/>
+                                <ComboBox x:Name="PlatformBox" DockPanel.Dock="Right" SelectedIndex="0" Margin="8,0" Width="140" Height="34" Style="{StaticResource ThemeComboBoxStyle}" AutomationProperties.Name="Платформа">
+                                    <ComboBoxItem Content="Epic Games"/>
+                                    <ComboBoxItem Content="GOG"/>
+                                    <ComboBoxItem Content="Xbox"/>
+                                    <ComboBoxItem Content="EA app"/>
+                                    <ComboBoxItem Content="Ubisoft Connect"/>
+                                    <ComboBoxItem Content="Другая"/>
+                                </ComboBox>
+                                <TextBox x:Name="NewGame" Style="{StaticResource Field}" MaxLength="120" AutomationProperties.Name="Название игры" ToolTip="Название игры" KeyDown="RouteInput_KeyDown"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                    <TextBlock x:Name="RouteHint" Foreground="{DynamicResource TextSecondary}" DockPanel.Dock="Bottom" Margin="0,8,0,0" TextWrapping="Wrap"/>
+                    <StackPanel DockPanel.Dock="Top" x:Name="GoalTools">
+                        <DockPanel Margin="0,0,0,8">
+                            <Button x:Name="SuggestGoals" DockPanel.Dock="Right" Content="Подобрать 3" Click="SuggestGoals_Click" Style="{StaticResource BtnSecondaryAction}" ToolTip="Закрытые достижения разной редкости. Закреплённые в приоритете."/>
+                            <TextBlock x:Name="RouteProgress" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextPrimary}" Margin="0,0,8,0"/>
+                        </DockPanel>
+                        <ProgressBar x:Name="GoalProgress" Height="5" Background="{DynamicResource BgElevated}" Foreground="{DynamicResource AccentBlue}" BorderThickness="0" Margin="0,0,0,12"/>
+                        <DockPanel Margin="0,0,0,8">
+                            <Button Content="Добавить цель" DockPanel.Dock="Right" Style="{StaticResource ConnectAction}" Click="AddGoal_Click" Margin="8,0,0,0"/>
+                            <TextBox x:Name="NewGoal" Style="{StaticResource Field}" MaxLength="220" KeyDown="RouteInput_KeyDown" ToolTip="Например, пройти главу без урона" AutomationProperties.Name="Новая цель"/>
+                        </DockPanel>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" MinHeight="64">
+                        <ItemsControl x:Name="RouteGoals">
+                            <ItemsControl.ItemTemplate><DataTemplate>
+                                <Border Background="{DynamicResource BgAchItem}" CornerRadius="8" Padding="10,5" Margin="0,2,6,2">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="×" ToolTip="Убрать цель" Style="{StaticResource CloseIconButton}" Click="RemoveGoal_Click"/>
+                                        <CheckBox IsChecked="{Binding Done, Mode=OneWay}" Style="{StaticResource DarkCheckBox}" VerticalAlignment="Center" Click="ToggleGoal_Click" ToolTip="{Binding Title}">
+                                            <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" MaxWidth="485"/>
+                                        </CheckBox>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate></ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
 
 		<!-- Оверлей настроек отображения -->
 		<Grid x:Name="SettingsOverlay" IsVisibleChanged="AnyOverlay_IsVisibleChanged" Grid.ColumnSpan="2" Background="{DynamicResource BgOverlay}" Visibility="Collapsed"
               Panel.ZIndex="50" MouseLeftButtonDown="SettingsOverlay_MouseLeftButtonDown">
-			<Border Width="490" MaxHeight="700" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderControl}"
+			<Border Margin="18" Width="650" MaxHeight="620" Background="{DynamicResource BgPanel}" BorderBrush="{DynamicResource BorderControl}"
                     BorderThickness="1" CornerRadius="14" Padding="22"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     MouseLeftButtonDown="SettingsCard_MouseLeftButtonDown">
@@ -1407,15 +1188,23 @@
 						<StackPanel VerticalAlignment="Center">
 							<TextBlock Text="Настройки" FontSize="19" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimary}"/>
-							<TextBlock Text="Внешний вид и поведение приложения" FontSize="11.5"
+							<TextBlock Text="Изменения сохраняются автоматически" FontSize="11.5"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
 						</StackPanel>
 						<Button Grid.Column="1" Content="✕" Style="{StaticResource CloseIconButton}"
                                 ToolTip="Закрыть настройки" Click="BtnCloseSettings_Click"/>
 					</Grid>
 
-					<ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="0,0,10,0" Margin="0,0,0,14">
-						<StackPanel>
+                    <DockPanel Grid.Row="1" Margin="0,0,0,12">
+                        <UniformGrid DockPanel.Dock="Top" Columns="4" Margin="0,0,0,12">
+                            <RadioButton x:Name="PrefTheme" Content="Вид" IsChecked="True" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                            <RadioButton x:Name="PrefGames" Content="Библиотека" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                            <RadioButton x:Name="PrefSteam" Content="Steam" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                            <RadioButton x:Name="PrefUpdate" Content="Система" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                        </UniformGrid>
+                        <Grid>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefTheme, Converter={StaticResource BoolToVisConverter}}">
+                            <StackPanel>
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
 								<Grid>
@@ -1443,7 +1232,24 @@
 									</ComboBox>
 								</Grid>
 							</Border>
-
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkReducedMotion" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Меньше движения" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Меньше движения" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Отключить сезонные эффекты и анимацию панели" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkAllowFullscreen" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Разворачивать окно" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Разворачивать окно" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Разрешить разворачивание на весь экран" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
 								<Grid>
@@ -1511,20 +1317,101 @@
 									</ComboBox>
 								</Grid>
 							</Border>
-
-							<CheckBox x:Name="ChkShowAppIds" Content="Показывать AppID в списке игр" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkCompactGames" Content="Компактный список игр" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkShowAchDescriptions" Content="Показывать описания достижений" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkReducedMotion" Content="Снижать анимации (панель и эффекты, как в Discord)" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkConfirmBulkActions" Content="Подтверждать массовый сброс достижений" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkPinAchievementsToTop" Content="Закреплять достижения поверх других в списке" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkRestoreLastGame" Content="Автовыбор последней открытой игры при запуске" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkDisconnectOnGameChange" Content="Авто-отключать SteamClient при смене игры" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,14" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkOpenLinksInSteam" Content="Открывать магазин, гайды и обсуждения через клиент Steam" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,10" ToolTip="Если выключено (по умолчанию), ссылки открываются в обычном браузере на сайте" Checked="SettingChanged" Unchecked="SettingChanged"/>
-							<CheckBox x:Name="ChkAllowFullscreen" Content="Разрешить разворачивание окна на весь экран" Style="{StaticResource DarkCheckBox}" Margin="0,0,0,14" ToolTip="По умолчанию выключено: кнопка развёртывания, двойной клик по заголовку и Win+↑ заблокированы" Checked="SettingChanged" Unchecked="SettingChanged"/>
-
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefGames, Converter={StaticResource BoolToVisConverter}}">
+                            <StackPanel>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkRestoreLastGame" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Продолжить с последней игры" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Продолжить с последней игры" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Открывать её при следующем запуске" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkCompactGames" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Компактный список" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Компактный список" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Уменьшить отступы между играми" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkShowAppIds" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="AppID в списке" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="AppID в списке" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Показывать номер Steam под названием игры" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkShowAchDescriptions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Описания достижений" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Описания достижений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Показывать условия получения прямо в списке" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkPinAchievementsToTop" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Закреплённые в начале" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Закреплённые в начале" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Поднимать отмеченные достижения наверх" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefSteam, Converter={StaticResource BoolToVisConverter}}">
+                            <StackPanel>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkAutoTrack" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Следить за запущенной игрой" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Следить за запущенной игрой" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Определять игру, подключать Steamworks и подсказывать следующую цель" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkConfirmBulkActions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Подтверждать сброс" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Подтверждать сброс" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Спрашивать перед сбросом всех достижений" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkDisconnectOnGameChange" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Отключаться при смене игры" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Отключаться при смене игры" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Завершать предыдущий сеанс Steamworks" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkOpenLinksInSteam" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Ссылки через Steam" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Ссылки через Steam" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Открывать внешние страницы Steam в клиенте" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefUpdate, Converter={StaticResource BoolToVisConverter}}">
+                            <StackPanel>
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
-                                    BorderThickness="1" CornerRadius="10" Padding="14,12">
+                                    BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,8">
 								<Grid>
 									<Grid.ColumnDefinitions>
 										<ColumnDefinition Width="*"/>
@@ -1539,21 +1426,32 @@
 									<Button x:Name="BtnCheckUpdates" Grid.Column="1" Content="Проверить" Style="{StaticResource BtnSecondaryAction}" Width="104" MinWidth="104" Height="30" Padding="6,0" FontSize="11.5" VerticalAlignment="Center" ToolTip="Проверить наличие обновлений приложения" Click="BtnCheckUpdates_Click"/>
 								</Grid>
 							</Border>
-						</StackPanel>
-					</ScrollViewer>
-
-					<Grid Grid.Row="2">
-						<Grid.ColumnDefinitions>
-							<ColumnDefinition Width="*"/>
-							<ColumnDefinition Width="8"/>
-							<ColumnDefinition Width="*"/>
-							<ColumnDefinition Width="8"/>
-							<ColumnDefinition Width="0.82*"/>
-						</Grid.ColumnDefinitions>
-						<Button Grid.Column="0" Content="Очистить кэш" Height="32" Padding="5,0" FontSize="11" ToolTip="Очистить кэш изображений достижений" Style="{StaticResource BtnDangerAction}" Click="BtnClearIconCache_Click"/>
-						<Button Grid.Column="2" Content="Сбросить" Height="32" Padding="5,0" FontSize="11" ToolTip="Сбросить настройки приложения" Style="{StaticResource BtnSecondaryAction}" Click="BtnResetSettings_Click"/>
-						<Button Grid.Column="4" Content="Готово" Height="32" Padding="5,0" FontSize="11.5" Style="{StaticResource BtnPrimarySaveAction}" Click="BtnCloseSettings_Click"/>
-					</Grid>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Очистить" Style="{StaticResource BtnSecondaryAction}" Width="104" Height="30" Click="BtnClearIconCache_Click"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Кэш изображений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Удалить загруженные значки достижений" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Сбросить" Style="{StaticResource BtnDangerAction}" Width="104" Height="30" Click="BtnResetSettings_Click"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Исходные настройки" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Вернуть настройки по умолчанию. Маршруты сохранятся." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                        </Grid>
+                    </DockPanel>
+                    <DockPanel Grid.Row="2">
+                        <Button Content="Готово" DockPanel.Dock="Right" Width="120" Style="{StaticResource ConnectAction}" Click="BtnCloseSettings_Click"/>
+                        <TextBlock x:Name="SettingsVersion" VerticalAlignment="Center" Foreground="{DynamicResource TextSecondary}"/>
+                    </DockPanel>
 				</Grid>
 			</Border>
 		</Grid>

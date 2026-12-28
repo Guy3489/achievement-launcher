@@ -17,6 +17,8 @@ namespace AchievementLauncher
 {
     public class SteamGame : INotifyPropertyChanged
     {
+        internal string? InstallFolder { get; set; }
+        internal Dictionary<string, string>? StoreFacts { get; set; }
         private uint _appId;
         private string _name = string.Empty;
         private string? _headerImageUrl;
@@ -258,7 +260,7 @@ namespace AchievementLauncher
 
         private const ulong SteamId64Base = 76561197960265728UL;
 
-        private static string? GetActiveSteamId64()
+        internal static string? GetActiveSteamId64()
         {
             if (string.IsNullOrWhiteSpace(_steamPath)) return null;
             string loginUsersPath = Path.Combine(_steamPath, "config", "loginusers.vdf");
@@ -435,7 +437,8 @@ namespace AchievementLauncher
                         Match nameMatch = Regex.Match(text, "\"name\"\\s+\"([^\"]+)\"");
                         Match ownerMatch = Regex.Match(text, "\"LastOwner\"\\s+\"(\\d{17})\"", RegexOptions.IgnoreCase);
 
-                        bool isInstalled = ResolveManifestDirectory(lib, text) != null;
+                        string? folder = ResolveManifestDirectory(lib, text);
+                        bool isInstalled = folder != null;
 
                         string ownerSteamId = ownerMatch.Success ? ownerMatch.Groups[1].Value : string.Empty;
                         string name = nameMatch.Success
@@ -446,6 +449,7 @@ namespace AchievementLauncher
 
                         if (gamesById.TryGetValue(appId, out SteamGame? existing))
                         {
+                            existing.InstallFolder ??= folder;
                             existing.IsInstalled |= isInstalled;
                             if (string.IsNullOrWhiteSpace(existing.OwnerSteamId) && !string.IsNullOrWhiteSpace(ownerSteamId))
                                 existing.OwnerSteamId = ownerSteamId;
@@ -461,6 +465,7 @@ namespace AchievementLauncher
                                 AppId = appId,
                                 Name = name,
                                 HeaderImageUrl = GetDirectHeaderUrl(appId),
+                                InstallFolder = folder,
                                 IsInstalled = isInstalled,
                                 OwnerSteamId = ownerSteamId,
                                 IsFromOtherAccount = IsForeignOwner(ownerSteamId, activeId),

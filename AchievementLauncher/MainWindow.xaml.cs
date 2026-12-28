@@ -220,7 +220,13 @@ namespace AchievementLauncher
             overlay.Opacity = 0.85;
             overlay.SetResourceReference(TextBlock.ForegroundProperty, "TextSecondary");
 
-            bool show = requiresLaunchToView && _achievements.Count == 0 && !IsSteamConnectedToCurrentGame();
+            overlay.IsHitTestVisible = false;
+            overlay.Margin = new Thickness(18);
+            bool show = _displayedAchievements.Count == 0;
+            overlay.Text = _currentGame == null ? "Выберите игру в библиотеке или откройте «Мой маршрут»." :
+                _achievements.Count > 0 ? "Совпадений нет. Измените поиск или фильтр." :
+                requiresLaunchToView ? "Нажмите «Подключиться», чтобы запросить достижения." :
+                IsSteamConnectedToCurrentGame() ? "Нет доступных достижений." : "Загрузка достижений…";
             overlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -397,11 +403,13 @@ namespace AchievementLauncher
             public string? ReleaseDate { get; set; }
             public string? ShortDescription { get; set; }
             public string? HeaderImageUrl { get; set; }
+            public Dictionary<string,string>? StoreFacts { get; set; }
             public string? StoreType { get; set; }
         }
 
         private sealed class AppSettings
         {
+            public bool AutoTrack { get; set; } = true;
             public bool AllowFullscreen { get; set; } = false;
             public Dictionary<string, List<string>> PinnedAchievementsByUserApp { get; set; } = new(StringComparer.OrdinalIgnoreCase);
             public bool PinAchievementsToTopOfList { get; set; } = true;
@@ -452,15 +460,6 @@ namespace AchievementLauncher
         private static readonly string ProtectedSettingsPath = System.IO.Path.Combine(AppDataDir, "settings.dat");
         private static readonly string LegacySettingsPath = System.IO.Path.Combine(AppDataDir, "settings.json");
         private static readonly string CrashLogPath = System.IO.Path.Combine(AppDataDir, "crash.log");
-
-        private static readonly string[] _searchPlaceholders =
-        {
-            "Вбейте, чтобы найти...",
-            "Название игры или AppID...",
-            "Какую игру выбиваем сегодня?",
-            "Поиск по библиотеке...",
-            "Например: Portal 2 или 620..."
-        };
 
         private static readonly ThemePalette DarkPalette = new(
             "#121417", "#181B20", "#1F2329", "#282D35", "#252C36", "#1C2026", "#1B2536", "#202D42", "#0F1115", "#99000000",
@@ -536,7 +535,6 @@ namespace AchievementLauncher
         private uint _statsReadyAppId;
         private bool _closing;
         private bool _currentGameHasLicense = true;
-        private int _lastPlaceholderIndex = -1;
         private double _lastSeasonSeconds;
         private string _activeEffectKind = "none";
         private CancellationTokenSource? _iconCts;
@@ -553,7 +551,6 @@ namespace AchievementLauncher
         private bool _gameProcessWasSeen;
         private bool _isCheckingGameProcesses;
         private DispatcherTimer? _toastTimer;
-        private DispatcherTimer? _placeholderTimer;
         private DispatcherTimer? _seasonTimer;
         private DispatcherTimer? _autoSaveTimer;
         private DispatcherTimer? _steamCallbackTimer;
@@ -660,14 +657,21 @@ namespace AchievementLauncher
                 LogCrash(args.Exception);
             };
 
-            StartSearchPlaceholderRotation();
+            SettingsVersion.Text = $"Achievement Launcher   ·   v{typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}";
+            UpdateSearchPlaceholderVisibility();
+            UpdateEmptyAchievementsOverlay();
             LoadSettings();
             if (_settings.SidebarCollapsed) SetSidebarOpen(false, animate: false);
             UpdateConnectionButtonsState();
+            try
+            {
+                _history = File.Exists(HistoryFile) ? PrivacyStorageService.LoadProtectedJson<Dictionary<string,List<ProgressSample>>>(HistoryFile) : new();
+            }
+            catch (Exception ex) { LogCrash(ex); }
             _ = Dispatcher.BeginInvoke(new Action(LoadGames), DispatcherPriority.Background);
         }
 
-        private ContextMenu? _hookedActionsMenu;
+        private readonly HashSet<ContextMenu> _hookedActionsMenus = new();
         private long _actionsMenuClosedTick;
 
         private void BtnActionsMenu_Click(object sender, RoutedEventArgs e)
@@ -677,9 +681,8 @@ namespace AchievementLauncher
                 if (sender is not Button btn || btn.ContextMenu == null) return;
 
                 var menu = btn.ContextMenu;
-                if (!ReferenceEquals(_hookedActionsMenu, menu))
+                if (_hookedActionsMenus.Add(menu))
                 {
-                    _hookedActionsMenu = menu;
                     menu.Closed += (s, _) =>
                     {
                         if (s is ContextMenu cm &&
@@ -755,237 +758,6 @@ namespace AchievementLauncher
             }
         }
 
-        private bool _isFiltersHovered;
-        private double _filtersTargetOffset;
-        private double _filtersBounceOffset;
-        private double _leftArrowTargetOpacity = -1;
-        private double _rightArrowTargetOpacity = -1;
-        private bool _isFiltersAnimRunning;
-        private double _filtersLastFrameSec;
-        private readonly System.Diagnostics.Stopwatch _filtersAnimWatch = new();
-
-        private void FiltersCarouselHost_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
-        {
-            _isFiltersHovered = true;
-            UpdateFilterFadeAndArrows();
-        }
-
-        private void FiltersCarouselHost_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
-        {
-            _isFiltersHovered = false;
-            UpdateFilterFadeAndArrows();
-        }
-
-        private void FiltersScrollViewer_ScrollChanged(object sender, System.Windows.Controls.ScrollChangedEventArgs e)
-        {
-            if (!_isFiltersAnimRunning && sender is System.Windows.Controls.ScrollViewer sv)
-                _filtersTargetOffset = sv.HorizontalOffset;
-
-            UpdateFilterFadeAndArrows();
-        }
-
-        private void FiltersStripPanel_ButtonClick(object sender, RoutedEventArgs e)
-        {
-            if (FiltersScrollViewer == null || FiltersStripPanel == null || FiltersScrollViewer.ScrollableWidth <= 0.5)
-                return;
-
-            if (e.Source is not FrameworkElement btn || btn.Parent != FiltersStripPanel)
-                return;
-
-            double left = btn.TranslatePoint(new System.Windows.Point(0, 0), FiltersStripPanel).X;
-            double right = left + btn.ActualWidth;
-            double viewLeft = _filtersTargetOffset;
-            double viewRight = viewLeft + FiltersScrollViewer.ViewportWidth;
-            const double safePad = 28.0;
-
-            if (left < viewLeft + safePad)
-                AnimateFiltersScrollTo(left - safePad);
-            else if (right > viewRight - safePad)
-                AnimateFiltersScrollTo(right - FiltersScrollViewer.ViewportWidth + safePad);
-        }
-
-        private void UpdateFilterFadeAndArrows()
-        {
-            if (FiltersScrollViewer == null || BtnFilterScrollLeft == null || BtnFilterScrollRight == null)
-                return;
-
-            double max = FiltersScrollViewer.ScrollableWidth;
-            double offset = FiltersScrollViewer.HorizontalOffset;
-            bool canScroll = max > 0.5;
-            bool showLeft = canScroll && offset > 1.0;
-            bool showRight = canScroll && offset < max - 1.0;
-
-            if (FiltersScrollViewer.OpacityMask is not System.Windows.Media.LinearGradientBrush mask ||
-                mask.IsFrozen || mask.GradientStops.Count < 4)
-            {
-                mask = new System.Windows.Media.LinearGradientBrush
-                {
-                    StartPoint = new System.Windows.Point(0, 0),
-                    EndPoint = new System.Windows.Point(1, 0)
-                };
-                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 0.0));
-                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 0.13));
-                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 0.87));
-                mask.GradientStops.Add(new System.Windows.Media.GradientStop(System.Windows.Media.Colors.Black, 1.0));
-                FiltersScrollViewer.OpacityMask = mask;
-            }
-
-            double vw = Math.Max(1.0, FiltersScrollViewer.ViewportWidth);
-            double fadeFrac = Math.Clamp(30.0 / vw, 0.08, 0.22);
-            double leftFade = canScroll ? Math.Clamp(offset / 24.0, 0.0, 1.0) : 0.0;
-            double rightFade = canScroll ? Math.Clamp((max - offset) / 24.0, 0.0, 1.0) : 0.0;
-
-            mask.GradientStops[0].Color = System.Windows.Media.Color.FromArgb((byte)Math.Round((1.0 - leftFade) * 255.0), 0, 0, 0);
-            mask.GradientStops[1].Offset = fadeFrac;
-            mask.GradientStops[2].Offset = 1.0 - fadeFrac;
-            mask.GradientStops[3].Color = System.Windows.Media.Color.FromArgb((byte)Math.Round((1.0 - rightFade) * 255.0), 0, 0, 0);
-
-            double visibleOpacity = _isFiltersHovered ? 0.96 : 0.62;
-            AnimateArrowOpacity(BtnFilterScrollLeft, ref _leftArrowTargetOpacity, showLeft ? visibleOpacity : 0.0);
-            AnimateArrowOpacity(BtnFilterScrollRight, ref _rightArrowTargetOpacity, showRight ? visibleOpacity : 0.0);
-        }
-
-        private void AnimateArrowOpacity(System.Windows.Controls.Button btn, ref double lastTarget, double target)
-        {
-            btn.IsHitTestVisible = target > 0.05;
-            if (Math.Abs(lastTarget - target) < 0.001)
-                return;
-
-            lastTarget = target;
-
-            if (ChkReducedMotion?.IsChecked == true)
-            {
-                btn.BeginAnimation(UIElement.OpacityProperty, null);
-                btn.Opacity = target;
-                return;
-            }
-
-            var anim = new System.Windows.Media.Animation.DoubleAnimation
-            {
-                To = target,
-                Duration = TimeSpan.FromMilliseconds(target > btn.Opacity ? 180 : 140),
-                EasingFunction = new System.Windows.Media.Animation.CubicEase
-                {
-                    EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut
-                }
-            };
-            btn.BeginAnimation(UIElement.OpacityProperty, anim);
-        }
-
-        private void FiltersScrollViewer_PreviewMouseWheel(object sender, System.Windows.Input.MouseWheelEventArgs e)
-        {
-            if (FiltersScrollViewer == null)
-                return;
-
-            double max = FiltersScrollViewer.ScrollableWidth;
-            if (max <= 0.5)
-                return;
-
-            double step = -(e.Delta / 120.0) * 92.0;
-            double next = _filtersTargetOffset + step;
-
-            if (ChkReducedMotion?.IsChecked != true)
-            {
-                if (next < 0)
-                    _filtersBounceOffset = Math.Clamp(_filtersBounceOffset + Math.Min(6.5, -next * 0.16), -9.0, 9.0);
-                else if (next > max)
-                    _filtersBounceOffset = Math.Clamp(_filtersBounceOffset - Math.Min(6.5, (next - max) * 0.16), -9.0, 9.0);
-            }
-
-            AnimateFiltersScrollTo(next);
-            e.Handled = true;
-        }
-
-        private void BtnFilterScrollLeft_Click(object sender, RoutedEventArgs e)
-        {
-            if (FiltersScrollViewer == null || FiltersScrollViewer.ScrollableWidth <= 0.5)
-                return;
-
-            double page = Math.Max(96.0, FiltersScrollViewer.ViewportWidth * 0.72);
-            AnimateFiltersScrollTo(_filtersTargetOffset - page);
-        }
-
-        private void BtnFilterScrollRight_Click(object sender, RoutedEventArgs e)
-        {
-            if (FiltersScrollViewer == null || FiltersScrollViewer.ScrollableWidth <= 0.5)
-                return;
-
-            double page = Math.Max(96.0, FiltersScrollViewer.ViewportWidth * 0.72);
-            AnimateFiltersScrollTo(_filtersTargetOffset + page);
-        }
-
-        private void AnimateFiltersScrollTo(double targetOffset)
-        {
-            if (FiltersScrollViewer == null)
-                return;
-
-            _filtersTargetOffset = Math.Clamp(targetOffset, 0, FiltersScrollViewer.ScrollableWidth);
-
-            if (ChkReducedMotion?.IsChecked == true)
-            {
-                FiltersScrollViewer.ScrollToHorizontalOffset(_filtersTargetOffset);
-                _filtersBounceOffset = 0;
-                ApplyFiltersBounceTransform();
-                return;
-            }
-
-            if (!_isFiltersAnimRunning)
-            {
-                _isFiltersAnimRunning = true;
-                _filtersAnimWatch.Restart();
-                _filtersLastFrameSec = 0;
-                System.Windows.Media.CompositionTarget.Rendering += OnFiltersRendering;
-            }
-        }
-
-        private void ApplyFiltersBounceTransform()
-        {
-            if (FiltersStripPanel?.RenderTransform is System.Windows.Media.TranslateTransform tt)
-                tt.X = _filtersBounceOffset;
-        }
-
-        private void OnFiltersRendering(object? sender, EventArgs e)
-        {
-            if (FiltersScrollViewer == null)
-            {
-                StopFiltersAnimation();
-                return;
-            }
-
-            double now = _filtersAnimWatch.Elapsed.TotalSeconds;
-            double dt = Math.Clamp(now - _filtersLastFrameSec, 0.001, 0.05);
-            _filtersLastFrameSec = now;
-
-            double current = FiltersScrollViewer.HorizontalOffset;
-            double diff = _filtersTargetOffset - current;
-            if (Math.Abs(diff) > 0.25)
-                FiltersScrollViewer.ScrollToHorizontalOffset(current + diff * (1.0 - Math.Exp(-12.5 * dt)));
-            else
-                FiltersScrollViewer.ScrollToHorizontalOffset(_filtersTargetOffset);
-
-            _filtersBounceOffset *= Math.Exp(-13.5 * dt);
-            ApplyFiltersBounceTransform();
-
-            if (Math.Abs(diff) <= 0.25 && Math.Abs(_filtersBounceOffset) <= 0.12)
-                StopFiltersAnimation();
-        }
-
-        private void StopFiltersAnimation()
-        {
-            if (FiltersScrollViewer != null)
-                FiltersScrollViewer.ScrollToHorizontalOffset(_filtersTargetOffset);
-
-            _filtersBounceOffset = 0;
-            ApplyFiltersBounceTransform();
-            _filtersAnimWatch.Stop();
-
-            if (_isFiltersAnimRunning)
-            {
-                System.Windows.Media.CompositionTarget.Rendering -= OnFiltersRendering;
-                _isFiltersAnimRunning = false;
-            }
-        }
-
         private void BtnAuthorLink_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -1014,6 +786,7 @@ namespace AchievementLauncher
         private int _videoLoadGen;
 
         private bool VideoVisible => TabVideos?.IsChecked == true &&
+            RouteOverlay?.IsVisible != true &&
             SettingsOverlay?.IsVisible != true && UpdateOverlay?.IsVisible != true &&
             AchievementDetailOverlay?.IsVisible != true && !_closing;
 
@@ -1032,9 +805,13 @@ namespace AchievementLauncher
             if (AchievementsTabContent == null || DiscussionsTabContent == null)
                 return;
 
-            bool showDiscussions = TabDiscussions?.IsChecked == true;
+            bool showInfo = TabGameInfo?.IsChecked == true;
+            bool showDiscussions = showInfo && TabDiscussions?.IsChecked == true;
             bool showVideos = (FindName("TabVideos") as RadioButton)?.IsChecked == true;
-            bool showAchievements = !showDiscussions && !showVideos;
+            bool showAchievements = !showInfo && !showVideos;
+            CoverSlot.Visibility = GameDescriptionText.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
+            RefreshPinnedAchievementBar();
+            ApplySeasonEffect(_activeEffectKind);
 
             AchievementsTabContent.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
             if (AchInlineToolbar != null)
@@ -1042,11 +819,12 @@ namespace AchievementLauncher
             if (AchievementsBottomBar != null)
                 AchievementsBottomBar.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
 
-            DiscussionsTabContent.Visibility = showDiscussions ? Visibility.Visible : Visibility.Collapsed;
+            GameInfoContent.Visibility = showInfo ? Visibility.Visible : Visibility.Collapsed;
 
             if (FindName("VideosTabContent") is FrameworkElement videosPanel)
                 videosPanel.Visibility = showVideos ? Visibility.Visible : Visibility.Collapsed;
 
+            RefreshProgress();
             if (!showVideos)
                 StopReleaseVideoPlayback();
 
@@ -1058,7 +836,7 @@ namespace AchievementLauncher
 
         private void StopReleaseVideoPlayback()
         {
-            _videoLoadCts?.Cancel();
+            if (_loadedVideoAppId == 0) _videoLoadCts?.Cancel();
             _ = RunVideoCommandAsync("window.launcherPause?.()");
         }
 
@@ -1107,6 +885,7 @@ namespace AchievementLauncher
         private void AnyOverlay_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             bool overlayOpen =
+                (RouteOverlay?.Visibility == Visibility.Visible) ||
                 (SettingsOverlay?.Visibility == Visibility.Visible) ||
                 (UpdateOverlay?.Visibility == Visibility.Visible) ||
                 (AchievementDetailOverlay?.Visibility == Visibility.Visible);
@@ -1165,21 +944,21 @@ namespace AchievementLauncher
                         catch (ArgumentException) { return; }
                         if (message == $"retry:{_videoLoadGen}") VideoRetry_Click(this, new RoutedEventArgs());
                         else if (message == $"open_external:{_videoLoadGen}") VideoStore_Click(this, new RoutedEventArgs());
-                        else if (message == $"failed:{_videoLoadGen}")
-                        {
-                            _loadedVideoAppId = 0;
-                            _videoCache.Remove(_activeVideoAppId);
-                            VideoStatusText.Text = "Нет потока";
-                        }
-                        else if (message == $"playing:{_videoLoadGen}") VideoStatusText.Text = "";
-                    };
-                    videoView.CoreWebView2.NavigationCompleted += (_, args) =>
+                    else if (message == $"failed:{_videoLoadGen}") RecoverVideo(_videoLoadGen);
+                    else if (message == $"playing:{_videoLoadGen}" || message == $"ready:{_videoLoadGen}")
                     {
-                        if (!args.IsSuccess && args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
-                        {
-                            _loadedVideoAppId = 0;
-                            VideoStatusText.Text = "Ошибка плеера";
-                        }
+                        if (_movies.Length == 0 || _videoLoadCts?.IsCancellationRequested != false) return;
+                        _loadedVideoAppId = _activeVideoAppId;
+                        VideoStatusText.Text = "";
+                        RememberMovies(_activeVideoAppId, _movies.Skip(_movieIndex).ToArray());
+                    }
+                };
+                videoView.CoreWebView2.NavigationStarting += (_, args) => _lastVideoNavigation = args.NavigationId;
+                videoView.CoreWebView2.NavigationCompleted += (_, args) =>
+                {
+                    if (!args.IsSuccess && args.NavigationId == _lastVideoNavigation &&
+                        args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
+                        RecoverVideo(_videoLoadGen);
                         if (!VideoVisible) _ = RunVideoCommandAsync("window.launcherPause?.()");
                     };
                 }
@@ -1195,69 +974,100 @@ namespace AchievementLauncher
             }
         }
 
-        private readonly Dictionary<uint, (Trailer Video, DateTimeOffset Expires)> _videoCache = new();
+        private readonly Dictionary<uint, (Trailer[] Movies, DateTimeOffset Expires)> _videoCache = new();
+        private Trailer[] _movies = [];
+        private int _movieIndex;
+        private bool _refetched;
+        private ulong _lastVideoNavigation;
 
-        private async Task OpenOfficialReleaseVideoInsideAreaAsync(bool forceReload = false)
+        private void RememberMovies(uint id, Trailer[] movies)
+        {
+            if (_videoCache.Count >= 48 && !_videoCache.ContainsKey(id))
+                _videoCache.Remove(_videoCache.MinBy(pair => pair.Value.Expires).Key);
+            _videoCache[id] = (movies, DateTimeOffset.UtcNow.AddMinutes(15));
+        }
+
+        private Task OpenOfficialReleaseVideoInsideAreaAsync(bool forceReload = false)
         {
             uint id = GetSelectedGameAppId();
-            if (id == 0 || !VideoVisible || ReleaseVideoWebView == null) return;
-            var view = ReleaseVideoWebView;
+            if (id == 0 || !VideoVisible || ReleaseVideoWebView == null) return Task.CompletedTask;
             if (!forceReload && _loadedVideoAppId == id && _activeVideoAppId == id &&
-                _releaseVideoWebViewReady && view.CoreWebView2 != null)
-            {
-                await RunVideoCommandAsync("window.launcherResume?.()");
-                return;
-            }
+                _releaseVideoWebViewReady && ReleaseVideoWebView.CoreWebView2 != null)
+                return RunVideoCommandAsync("window.launcherResume?.()");
 
             StopReleaseVideoPlayback();
+            _activeVideoAppId = id;
+            _refetched = false;
+            _movieIndex = 0;
+            if (forceReload) _videoCache.Remove(id);
+            _movies = _videoCache.TryGetValue(id, out var entry) && entry.Expires > DateTimeOffset.UtcNow
+                ? entry.Movies : [];
+            return ShowMovieAsync(id);
+        }
+
+        private void RecoverVideo(int session)
+        {
+            if (session != _videoLoadGen || !VideoVisible || _activeVideoAppId != GetSelectedGameAppId() ||
+                _videoLoadCts?.IsCancellationRequested != false) return;
+            _loadedVideoAppId = 0;
+            _videoCache.Remove(_activeVideoAppId);
+            if (_movieIndex + 1 < Math.Min(3, _movies.Length))
+                ++_movieIndex;
+            else if (!_refetched)
+            {
+                _refetched = true;
+                _movies = [];
+                _movieIndex = 0;
+            }
+            else
+            {
+                _videoLoadCts.Cancel();
+                VideoStatusText.Text = "Нет доступного видео. Повторите ↻ или откройте YouTube.";
+                return;
+            }
+            _ = ShowMovieAsync(_activeVideoAppId);
+        }
+
+        private async Task ShowMovieAsync(uint id)
+        {
+            _videoLoadCts?.Cancel();
             _videoLoadCts?.Dispose();
             _videoLoadCts = new CancellationTokenSource();
             var ct = _videoLoadCts.Token;
             int session = ++_videoLoadGen;
-            _activeVideoAppId = id;
             _loadedVideoAppId = 0;
-            VideoTitleText.Text = _currentGame?.Name ?? "Официальный трейлер";
-            VideoStatusText.Text = "Загрузка…";
-            if (forceReload) _videoCache.Remove(id);
+            var view = ReleaseVideoWebView;
+            view.Visibility = Visibility.Hidden;
+            VideoStatusText.Text = _movieIndex > 0 ? "Другой ролик этой игры…" :
+                _refetched ? "Обновление ссылок…" : "Загрузка трейлера…";
             bool Current() => !ct.IsCancellationRequested && session == _videoLoadGen &&
                 id == GetSelectedGameAppId() && VideoVisible;
-
             try
             {
                 await EnsureReleaseVideoWebViewAsync(view, ct);
                 if (!Current()) return;
-                view.NavigateToString("<body style='background:#0f1115;color:#bbb;font:14px Segoe UI;display:grid;place-items:center'>Загрузка трейлера…</body>");
-                Trailer? movie;
-                if (_videoCache.TryGetValue(id, out var entry) && entry.Expires > DateTimeOffset.UtcNow)
-                    movie = entry.Video;
-                else
-                    movie = await Trailer.FetchAsync(_iconHttpClient, id, ct);
-                if (!Current()) return;
-                if (movie == null)
+                if (_movies.Length == 0)
                 {
-                    VideoStatusText.Text = "Трейлер недоступен";
-                    movie = new Trailer(VideoTitleText.Text, "", []);
+                    var found = await Trailer.FetchAllAsync(_iconHttpClient, id, ct, _refetched);
+                    if (!Current()) return;
+                    _movies = found;
+                    if (found.Length == 0) { RecoverVideo(session); return; }
                 }
-                else
-                {
-                    if (_videoCache.Count >= 48) _videoCache.Remove(_videoCache.MinBy(pair => pair.Value.Expires).Key);
-                    _videoCache[id] = (movie, DateTimeOffset.UtcNow.AddMinutes(15));
-                    VideoTitleText.Text = movie.Title;
-                    VideoStatusText.Text = "";
-                }
+                var movie = _movies[_movieIndex];
                 string html = await Task.Run(() => BuildReleaseVideoPlayerHtml(movie, session), ct);
                 if (!Current()) return;
                 view.NavigateToString(html);
-                if (movie.Candidates.Length != 0) _loadedVideoAppId = id;
+                view.Visibility = Visibility.Visible;
+                await Task.Delay(TimeSpan.FromSeconds(25), ct);
+                if (Current() && _loadedVideoAppId != id) RecoverVideo(session);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 if (!Current()) return;
                 LogCrash(ex);
-                _loadedVideoAppId = 0;
-                VideoStatusText.Text = view.CoreWebView2 == null ? "WebView2 недоступен" : "Ошибка загрузки";
-                ShowToast("Не удалось открыть трейлер. Нажмите «Повторить» или «В Steam».", isError: true);
+                if (view.CoreWebView2 != null) RecoverVideo(session);
+                else VideoStatusText.Text = "WebView2 недоступен. Откройте Steam или YouTube.";
             }
         }
 
@@ -1290,6 +1100,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             await _webViewInitLock.WaitAsync();
             try
             {
+                if (!DiscussionsCurrent(appId)) return;
                 if (!_discussionsWebViewReady)
                 {
                     var env = await GetSharedWebViewEnvAsync();
@@ -1298,7 +1109,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     _discussionsWebViewReady = true;
                 }
 
-                if (GetSelectedGameAppId() == appId && DiscussionsWebView.CoreWebView2 != null &&
+                if (DiscussionsCurrent(appId) && DiscussionsWebView.CoreWebView2 != null &&
                     DiscussionsWebView.Source?.AbsoluteUri != url)
                 {
                     DiscussionsWebView.Source = new Uri(url);
@@ -1308,6 +1119,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 LogCrash(ex);
                 _discussionsWebViewReady = false;
+                if (!DiscussionsCurrent(appId)) return;
                 ShowToast("Встроенные обсуждения недоступны, открываю в браузере", isError: true);
                 OpenSteamOrWebUrl(_settings.OpenLinksInSteam ? $"steam://openurl/{url}" : url);
             }
@@ -1339,8 +1151,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
             };
         }
 
-        private void BtnOpenDiscussions_Click(object sender, RoutedEventArgs e)
-        { if (TabDiscussions != null) { TabDiscussions.IsChecked = true; } _ = OpenDiscussionsInsideAreaAsync(); }
+        private bool DiscussionsCurrent(uint id) => !_closing && GetSelectedGameAppId() == id &&
+            TabGameInfo.IsChecked == true && TabDiscussions.IsChecked == true;
 
         private bool MatchesAchievementFilter(AchievementItem item)
         {
@@ -1377,7 +1189,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             var pinned = _achievements.FirstOrDefault(a => a.IsPinned);
             _pinnedBarAchievement = pinned;
 
-            if (pinned == null)
+            if (pinned == null || TabAchievements?.IsChecked != true)
             {
                 bar.Visibility = Visibility.Collapsed;
                 bar.DataContext = null;
@@ -1437,6 +1249,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         {
             if (AchSearchPlaceholder != null && AchSearchBox != null)
                 AchSearchPlaceholder.Visibility = string.IsNullOrEmpty(AchSearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+            if (ClearAchievementsSearch != null) ClearAchievementsSearch.Visibility = string.IsNullOrEmpty(AchSearchBox?.Text) ? Visibility.Collapsed : Visibility.Visible;
             RebuildDisplayedAchievements(resetScroll: true);
         }
 
@@ -1749,26 +1562,16 @@ private async Task OpenDiscussionsInsideAreaAsync()
             bool canLaunch = hasGame && _currentGameHasLicense;
             string launchLabel = !hasGame || _currentGameHasLicense ? "Запустить игру" : "Нельзя запустить";
 
-            if (FindName("MenuConnectGame") is MenuItem connectItem)
-            {
-                connectItem.IsEnabled = hasGame;
-                connectItem.IsCheckable = true;
-                connectItem.IsChecked = isConnected;
-                connectItem.Header = _isConnectingSteam
-                    ? "Отменить подключение"
-                    : (isConnected
-                        ? "Отключиться от игры"
-                        : "Подключиться к игре");
-            }
-            if (FindName("MenuLaunchManual") is MenuItem launchItem) { launchItem.IsEnabled = canLaunch; launchItem.Header = launchLabel; }
-            if (FindName("BtnDiscussionsTop") is Button discussionsBtn) discussionsBtn.IsEnabled = hasGame;
+            TabVideos.IsEnabled = TabGameInfo.IsEnabled = CoverSlot.IsEnabled = hasGame;
+            BtnSelection.IsEnabled = BtnLockAll.IsEnabled = BtnUnlockAll.IsEnabled = isConnected;
             if (FindName("BtnConnectGame") is Button connectBtn)
             {
                 connectBtn.IsEnabled = hasGame;
-                connectBtn.Content = _isConnectingSteam ? "Отменить подключение" : (isConnected ? "Отключиться от игры" : "Подключиться к игре");
+                connectBtn.Content = _isConnectingSteam ? "Отменить" : (isConnected ? "Отключиться" : "Подключиться");
             }
             if (FindName("BtnLaunchManual") is Button launchBtn) { launchBtn.IsEnabled = canLaunch; launchBtn.Content = launchLabel; }
             if (hasGame && !_currentGameHasLicense && StatusText != null) StatusText.Text = "Нельзя запустить: нет лицензии на текущем аккаунте.";
+            RefreshProgress();
         }
 
         private void StartSteamCallbackPump()
@@ -2348,7 +2151,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _seasonTimer?.Stop(); _seasonTimer = null; _seasonStopwatch.Stop();
             if (SeasonEffectsCanvas == null) return;
             SeasonEffectsCanvas.Children.Clear(); _seasonParticles.Clear();
-            if (kind == "none" || _settings.ReducedMotion) return;
+            if (TabAchievements?.IsChecked != true || kind == "none" || _settings.ReducedMotion) return;
 
             RebuildSeasonParticles(kind);
             int targetFps = NormalizeFps(_settings.EffectsFps);
@@ -2362,11 +2165,11 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (SeasonEffectsCanvas == null) return;
             SeasonEffectsCanvas.Children.Clear(); _seasonParticles.Clear();
             if (_settings.ReducedMotion) return;
-            double width = Math.Max(ActualWidth, Width), height = Math.Max(ActualHeight, Height);
+            double width = CoverSlot.Width, height = CoverSlot.Height;
             if (width <= 1 || height <= 1) return;
 
-            int baseCount = kind == "winter" ? 42 : 24;
-            int count = Math.Max(6, (int)Math.Round(baseCount * GetParticleDensityMultiplier(_settings.ParticleDensity)));
+            int baseCount = kind == "winter" ? 7 : 4;
+            int count = Math.Max(2, (int)Math.Round(baseCount * GetParticleDensityMultiplier(_settings.ParticleDensity)));
             var rng = Random.Shared;
 
             for (int i = 0; i < count; i++)
@@ -2426,7 +2229,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             double now = _seasonStopwatch.Elapsed.TotalSeconds;
             double dt = Math.Clamp(now - _lastSeasonSeconds, 0.001, 0.1);
             _lastSeasonSeconds = now;
-            double width = Math.Max(ActualWidth, Width), height = Math.Max(ActualHeight, Height);
+            double width = CoverSlot.Width, height = CoverSlot.Height;
             if (_seasonParticles.Count == 0 || width <= 1 || height <= 1) return;
 
             foreach (var p in _seasonParticles)
@@ -2442,21 +2245,15 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private void ApplyFilterButtonColors()
         {
             if (BtnFilterInstalled == null || BtnFilterAll == null || BtnFilterShared == null || BtnFilterDemos == null) return;
-            var selectedBg = (Brush)FindResource("BgSelected");
-            var elevatedBg = (Brush)FindResource("BgElevated");
-            var primaryFg = (Brush)FindResource("TextPrimary");
-            var secondaryFg = (Brush)FindResource("TextSecondary");
-
-            SetFilterButtonVisual(BtnFilterInstalled, _showOnlyInstalled && !_showOnlyShared && !_showOnlyDemos, selectedBg, elevatedBg, primaryFg, secondaryFg);
-            SetFilterButtonVisual(BtnFilterAll, !_showOnlyInstalled && !_showOnlyShared && !_showOnlyDemos, selectedBg, elevatedBg, primaryFg, secondaryFg);
-            SetFilterButtonVisual(BtnFilterShared, _showOnlyShared, selectedBg, elevatedBg, primaryFg, secondaryFg);
-            SetFilterButtonVisual(BtnFilterDemos, _showOnlyDemos, selectedBg, elevatedBg, primaryFg, secondaryFg);
+            SetFilterButtonVisual(BtnFilterInstalled, _showOnlyInstalled && !_showOnlyShared && !_showOnlyDemos);
+            SetFilterButtonVisual(BtnFilterAll, !_showOnlyInstalled && !_showOnlyShared && !_showOnlyDemos);
+            SetFilterButtonVisual(BtnFilterShared, _showOnlyShared);
+            SetFilterButtonVisual(BtnFilterDemos, _showOnlyDemos);
         }
 
-        private static void SetFilterButtonVisual(Button button, bool selected, Brush selectedBg, Brush elevatedBg, Brush primaryFg, Brush secondaryFg)
+        private static void SetFilterButtonVisual(Button button, bool selected)
         {
-            button.Background = selected ? selectedBg : elevatedBg;
-            button.Foreground = selected ? primaryFg : secondaryFg;
+            button.Tag = selected ? "active" : "";
         }
 
         private void SelectComboItemByTag(ComboBox? comboBox, string? tag, int fallbackIndex = 0)
@@ -2530,6 +2327,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (ChkConfirmBulkActions != null) ChkConfirmBulkActions.IsChecked = _settings.ConfirmBulkActions;
             if (ChkRestoreLastGame != null) ChkRestoreLastGame.IsChecked = _settings.RestoreLastGame;
             if (FindName("ChkDisconnectOnGameChange") is CheckBox disconnectChk) disconnectChk.IsChecked = _settings.DisconnectOnGameChange;
+            ChkAutoTrack.IsChecked = _settings.AutoTrack;
         }
 
         private void BtnResetSettings_Click(object sender, RoutedEventArgs e)
@@ -2554,27 +2352,15 @@ private async Task OpenDiscussionsInsideAreaAsync()
             ShowToast("Настройки сброшены по умолчанию");
         }
 
-        private void StartSearchPlaceholderRotation()
-        {
-            UpdateSearchPlaceholderVisibility();
-            _placeholderTimer?.Stop();
-            _placeholderTimer = new DispatcherTimer(TimeSpan.FromSeconds(4.2), DispatcherPriority.Background, (_, _) =>
-            {
-                if (SearchBox == null || SearchPlaceholderText == null) return;
-                if (!string.IsNullOrEmpty(SearchBox.Text)) { SearchPlaceholderText.Visibility = Visibility.Collapsed; return; }
-                int nextIndex = Random.Shared.Next(_searchPlaceholders.Length);
-                if (_searchPlaceholders.Length > 1 && nextIndex == _lastPlaceholderIndex) nextIndex = (nextIndex + 1) % _searchPlaceholders.Length;
-                _lastPlaceholderIndex = nextIndex;
-                SearchPlaceholderText.Text = _searchPlaceholders[nextIndex];
-                SearchPlaceholderText.Visibility = Visibility.Visible;
-            }, Dispatcher);
-            _placeholderTimer.Start();
-        }
+        private void ClearGames_Click(object sender, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
+        private void ShowAllGames_Click(object sender, RoutedEventArgs e) { SearchBox.Clear(); BtnFilterAll_Click(sender,e); }
+        private void ClearAchievementSearch_Click(object sender, RoutedEventArgs e) { AchSearchBox.Clear(); AchSearchBox.Focus(); }
 
         private void UpdateSearchPlaceholderVisibility()
         {
             if (SearchBox != null && SearchPlaceholderText != null)
                 SearchPlaceholderText.Visibility = string.IsNullOrEmpty(SearchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+            if (ClearGames != null) ClearGames.Visibility = string.IsNullOrEmpty(SearchBox?.Text) ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void ShowToast(string message, bool isError = false)
@@ -2640,7 +2426,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             OnPropertyChanged(nameof(ShowAppIds));
             OnPropertyChanged(nameof(ShowAchievementDescriptions));
             if (GamesList == null) return;
-            var baseStyle = (Style)FindResource(typeof(ListBoxItem));
+            var baseStyle = (Style)FindResource("SafeListBoxItemStyle");
             var gameItemStyle = new Style(typeof(ListBoxItem), baseStyle);
             gameItemStyle.Setters.Add(new Setter(Control.PaddingProperty, _settings.CompactGamesList ? new Thickness(10, 4, 10, 4) : new Thickness(10, 8, 10, 8)));
             gameItemStyle.Setters.Add(new Setter(FrameworkElement.CursorProperty, Cursors.Hand));
@@ -2668,7 +2454,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (FindName("ChkAllowFullscreen") is CheckBox allowFullscreenChk)
                 _settings.AllowFullscreen = allowFullscreenChk.IsChecked == true;
             if (FindName("ChkDisconnectOnGameChange") is CheckBox disconnectChk) _settings.DisconnectOnGameChange = disconnectChk.IsChecked == true;
-
+            _settings.AutoTrack = ChkAutoTrack.IsChecked == true;
+            if (!_settings.AutoTrack)
+            {
+                _running = null;
+                ActiveGameButton.Visibility = Visibility.Collapsed;
+                HideHint();
+            }
             ApplySettingsVisuals();
             var palette = ResolvePalette(_settings.ThemeMode, out _);
             ApplySeasonEffect(palette.EffectKind);
@@ -2894,6 +2686,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 .Select(grp =>
                 {
                     var chosen = grp.FirstOrDefault(x => x.IsInstalled) ?? grp.First();
+                    chosen.InstallFolder ??= grp.Select(x => x.InstallFolder).FirstOrDefault(f => f != null);
                     chosen.IsInstalled = grp.Any(x => x.IsInstalled);
                     chosen.IsFromOtherAccount = grp.Any(x => x.IsFromOtherAccount);
                     if (string.IsNullOrWhiteSpace(chosen.OwnerSteamId))
@@ -2931,6 +2724,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (_closing) return;
                 _allGames = rawGames;
                 _isGamesLoaded = true;
+                _lastAccount = SteamGameLoader.GetActiveSteamId64();
                 ApplyGamesFilter();
                 if (LibraryStatusText != null)
                     LibraryStatusText.Text = _allGames.Count > 0
@@ -2949,6 +2743,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _gameTypeScanCts?.Dispose();
             _gameTypeScanCts = new CancellationTokenSource();
             if (_allGames.Count == 0) return;
+            StartTracking();
             _ = ClassifyLibraryGamesAsync(_allGames.ToList(), _gameTypeScanCts.Token);
         }
 
@@ -3032,10 +2827,10 @@ private async Task OpenDiscussionsInsideAreaAsync()
         {
             if (!_isGamesLoaded || BtnFilterInstalled == null || BtnFilterAll == null || BtnFilterShared == null || BtnFilterDemos == null) return;
             var regularGames = snapshot.Where(g => !g.IsDemo).ToList();
-            BtnFilterInstalled.Content = $"Уст. {regularGames.Count(g => g.IsInstalled)}";
+            BtnFilterInstalled.Content = $"Установлены {regularGames.Count(g => g.IsInstalled)}";
             BtnFilterAll.Content = $"Все {snapshot.Count}";
             BtnFilterShared.Content = $"Чужие {regularGames.Count(g => g.IsFromOtherAccount)}";
-            BtnFilterDemos.Content = $"Demo {snapshot.Count(g => g.IsDemo)}";
+            BtnFilterDemos.Content = $"Демо {snapshot.Count(g => g.IsDemo)}";
         }
 
         private void ApplyGamesFilter()
@@ -3056,6 +2851,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 filtered = filtered.Where(g => (g.Name ?? string.Empty).ToLowerInvariant().Contains(query) || g.AppId.ToString().Contains(query));
 
             var list = filtered.ToList();
+            LibraryEmpty.Visibility = _isGamesLoaded && list.Count == 0 && snapshot.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            LibraryEmptyText.Text = query.Length > 0 ? "Игр по запросу нет" : "В этой категории пока нет игр";
             if (GamesList.ItemsSource is not List<SteamGame> current || !current.SequenceEqual(list))
             {
                 GamesList.ItemsSource = list;
@@ -3337,7 +3134,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (TabVideos?.IsChecked != true && _activeVideoAppId != game.AppId)
                 StopReleaseVideoPlayback();
 
-            if (TabDiscussions?.IsChecked == true)
+            if (DiscussionsCurrent(game.AppId))
                 _ = OpenDiscussionsInsideAreaAsync();
             else if ((FindName("TabVideos") as RadioButton)?.IsChecked == true)
                 _ = OpenOfficialReleaseVideoInsideAreaAsync(forceReload: false);
@@ -3396,7 +3193,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     {
                         ClearAchievementsList();
                         UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
-                        if (StatusText != null) StatusText.Text = "Без запуска не удалось получить список достижений. Нажмите «Подключиться к игре».";
+                    if (StatusText != null) StatusText.Text = "Публичный список недоступен.";
                         return;
                     }
                 }
@@ -3414,7 +3211,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 }
 
                 ReplaceAchievementsList(items);
-                if (StatusText != null) StatusText.Text = $"Показаны публичные достижения ({_achievements.Count}). Нажмите «Подключиться к игре» для статуса и скрытых.";
+                if (StatusText != null) StatusText.Text = $"Публичные достижения ({_achievements.Count}). Подключитесь, чтобы увидеть свой прогресс.";
 
                 _ = LoadAchievementIconsAsync(appId, _achievements.ToList(), ct);
                 _ = LoadRarityForCurrentAchievementsAsync(appId, ct);
@@ -3546,6 +3343,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private void UpdateMetaAndDescription(SteamGame game, bool isLoading = false)
         {
+            if (_currentGame != game) return;
+            RefreshFacts(game, isLoading);
             string meta = "";
             if (!string.IsNullOrEmpty(game.Developer)) meta += game.Developer;
             if (!string.IsNullOrEmpty(game.ReleaseDate)) meta += (meta.Length > 0 ? "  •  " : "") + game.ReleaseDate;
@@ -3579,7 +3378,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             catch (Exception ex) { LogCrash(ex); }
         }
 
-        private static async Task FetchStoreDetailsFastAsync(SteamGame game, CancellationToken ct)
+        private async Task FetchStoreDetailsFastAsync(SteamGame game, CancellationToken ct)
         {
             string cachePath = System.IO.Path.Combine(DetailsCacheDir, $"details_{game.AppId}.json");
             if (File.Exists(cachePath))
@@ -3590,8 +3389,9 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     if (cached != null &&
                         !IsPlaceholderGameName(cached.Name, game.AppId) &&
                         !string.IsNullOrWhiteSpace(cached.ShortDescription) &&
-                        !string.IsNullOrWhiteSpace(cached.StoreType))
+                        cached.StoreFacts != null && !string.IsNullOrWhiteSpace(cached.StoreType))
                     {
+                        game.StoreFacts = cached.StoreFacts;
                         game.StoreType = cached.StoreType;
                         if (!string.IsNullOrWhiteSpace(cached.Name)) game.Name = cached.Name;
                         if (!string.IsNullOrWhiteSpace(cached.Developer)) game.Developer = cached.Developer;
@@ -3616,6 +3416,10 @@ private async Task OpenDiscussionsInsideAreaAsync()
                         appNode.TryGetProperty("success", out var succ) && succ.GetBoolean() &&
                         appNode.TryGetProperty("data", out var data))
                     {
+                        game.StoreFacts = ParseStoreFacts(data);
+                        var movies = Trailer.ParseAll(raw, game.AppId);
+                        if (movies.Length > 0 && _currentGame == game)
+                            RememberMovies(game.AppId, movies);
                         if (data.TryGetProperty("type", out var typeEl) && string.IsNullOrWhiteSpace(game.StoreType))
                             game.StoreType = typeEl.GetString()?.ToLowerInvariant() ?? string.Empty;
                         if (data.TryGetProperty("name", out var nameEl))
@@ -3656,6 +3460,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     ReleaseDate = game.ReleaseDate,
                     ShortDescription = game.ShortDescription,
                     HeaderImageUrl = game.HeaderImageUrl,
+                    StoreFacts = game.StoreFacts,
                     StoreType = game.StoreType
                 };
                 _ = Task.Run(async () => { try { await File.WriteAllTextAsync(cachePath, JsonSerializer.Serialize(toCache)); } catch { } });
@@ -3667,6 +3472,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             try
             {
                 if (game.DetailsLoaded &&
+                    game.StoreFacts != null &&
                     !string.IsNullOrWhiteSpace(game.ShortDescription) &&
                     !IsPlaceholderGameName(game.Name, game.AppId))
                 {
@@ -3926,6 +3732,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 RefreshCurrentGameLicenseState();
                 ApplyPinnedStateForApp(appId, _achievements);
                 RebuildDisplayedAchievements();
+                RecordProgress();
                 RefreshPinnedAchievementBar();
                 _ = LoadRarityForCurrentAchievementsAsync(appId, _iconCts?.Token ?? CancellationToken.None);
             }
@@ -3987,6 +3794,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     string normName = AchievementRarityService.NormalizeTitle(item.Name);
                     if (!string.IsNullOrWhiteSpace(normName) && rarityMap.TryGetValue(normName, out var pctByName)) item.RarityPercent = pctByName;
                 }
+                RefreshProgress();
                 if (_achSortMode is "RarityAsc" or "RarityDesc")
                     RebuildDisplayedAchievements();
             }
@@ -3998,6 +3806,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             try
             {
                 FillAchievementsList(SafeReadSteamAchievements());
+                RecordProgress();
                 _ = LoadRarityForCurrentAchievementsAsync(_lastSelectedAppId, _iconCts?.Token ?? CancellationToken.None);
             }
             catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка обновления: {ex.Message}"; }
@@ -4124,6 +3933,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 }
                 finally { _isSyncingAchievements = false; }
                 RebuildDisplayedAchievements();
+                RecordProgress();
                 if (StatusText != null) StatusText.Text = $"Открыто: {unlockedCount} из {_achievements.Count} | Аккаунт: {SteamClient.Name}";
             }
             catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка автосинхронизации: {ex.Message}"; }
@@ -4868,7 +4678,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             var currentGame = _currentGame;
             if (currentGame == null || !IsSteamConnectedToCurrentGame())
             {
-                MessageBox.Show("Сначала подключитесь к выбранной игре через «Действия → Подключиться к игре».");
+                MessageBox.Show("Сначала подключитесь к выбранной игре через кнопку «Подключиться».");
                 return;
             }
 
@@ -4908,6 +4718,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 }
                 finally { _isSyncingAchievements = false; }
                 RebuildDisplayedAchievements();
+                if (stored) RecordProgress();
                 if (StatusText != null)
                     StatusText.Text = !stored ? "Не удалось сохранить изменения." : stillUnlocked == 0 ? $"Все достижения сброшены! (0 из {_achievements.Count})" : $"Осталось открыто: {stillUnlocked} из {_achievements.Count}.";
             }
@@ -4920,7 +4731,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             var currentGame = _currentGame;
             if (currentGame == null || !IsSteamConnectedToCurrentGame())
             {
-                MessageBox.Show("Сначала подключитесь к выбранной игре через «Действия → Подключиться к игре».");
+                MessageBox.Show("Сначала подключитесь к выбранной игре через кнопку «Подключиться».");
                 return;
             }
 
@@ -4968,6 +4779,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 }
                 finally { _isSyncingAchievements = false; }
                 RebuildDisplayedAchievements();
+                RecordProgress();
                 if (StatusText != null) StatusText.Text = $"Сохранено! Открыто: {unlockedCount} из {_achievements.Count}";
                 ShowToast($"Сохранено в Steam ({unlockedCount}/{_achievements.Count})");
             }
@@ -5307,12 +5119,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _closing = true;
             SaveSettings();
             StopSteamCallbackPump();
+            _presenceTimer.Stop();
+            _hintTimer.Stop();
             _gameProcessMonitorTimer?.Stop();
 
             _autoSaveTimer?.Stop();
             _sidebarTimer?.Stop();
             _toastTimer?.Stop();
-            _placeholderTimer?.Stop();
             _seasonTimer?.Stop();
             _seasonStopwatch.Stop();
             ReleaseVideoWebView?.Dispose();
@@ -5368,9 +5181,37 @@ private async Task OpenDiscussionsInsideAreaAsync()
     
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (e.IsRepeat || Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } ||
+                Keyboard.FocusedElement is ComboBoxItem) return;
+            if (e.Key == Key.Escape)
+            {
+                if (AchievementDetailOverlay.IsVisible) BtnCloseAchDetail_Click(sender,e);
+                else if (UpdateOverlay.IsVisible && !_isDownloadingUpdate) BtnCloseUpdateModal_Click(sender,e);
+                else if (RouteOverlay.IsVisible) CloseRoute_Click(sender,e);
+                else if (SettingsOverlay.IsVisible && !UpdateOverlay.IsVisible) BtnCloseSettings_Click(sender,e);
+                else if (AchSearchBox.IsKeyboardFocusWithin) AchSearchBox.Clear();
+                else if (SearchBox.IsKeyboardFocusWithin) SearchBox.Clear();
+                else return;
+                e.Handled = true;
+                return;
+            }
+            if (RouteOverlay.IsVisible || SettingsOverlay.IsVisible || UpdateOverlay.IsVisible || AchievementDetailOverlay.IsVisible) return;
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.OemComma)
+            {
+                BtnSettings_Click(sender,e);
+                e.Handled = true;
+                return;
+            }
+            if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
+            {
+                if (!_isSidebarOpen) BtnToggleSidebar_Click(sender,e);
+                SearchBox.Focus();
+                SearchBox.SelectAll();
+                e.Handled = true;
+                return;
+            }
             if (e.Key != Key.Tab || e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None ||
                 Keyboard.FocusedElement is TextBoxBase or PasswordBox ||
-                SettingsOverlay.IsVisible || UpdateOverlay.IsVisible || AchievementDetailOverlay.IsVisible ||
                 !_tabSettings.General.ToggleSidebarWithTab) return;
 
             BtnToggleSidebar_Click(sender, e);

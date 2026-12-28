@@ -50,11 +50,13 @@ function runPlayerTests(html) {
   check(first.paused, 'metadata is not a frame');
   first.readyState = 2;
   first.emit('loadeddata');
-  check(!first.paused && messages.includes('playing:3'), 'first frame');
+  check(!first.paused && messages.includes('ready:3') && messages.includes('playing:3'), 'first frame');
+  first.emit('waiting');
   win.launcherPause();
   check(first.paused, 'hidden video must pause');
   win.launcherResume();
   check(!first.paused, 'resume playback');
+  check(![...timers.values()].some(t => t.ms === 12000), 'stall guard stopped when hidden');
   first.currentTime = 24;
   first.emit('waiting');
   tick(12000);

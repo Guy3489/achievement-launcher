@@ -814,6 +814,7 @@ html,body{
     suspended = true;
     resumeAfterPause = activeVideo ? !activeVideo.paused : activeProbes.length > 0;
     clearTimeout(stallTimer);
+    stallTimer = 0;
     activeVideo?.pause();
     if (activeProbes.length) { ++raceGen; cancelAllProbes(); }
   };
@@ -1122,8 +1123,9 @@ html,body{
       showSpinner('');
       stallTimer = setTimeout(() => {
         stallTimer = 0;
-        if (!v.paused && !v.ended && v.currentTime === at)
-          switchStream('Видеопоток перестал отвечать.');
+        if (suspended || activeVideo !== v || v.paused || v.ended) return;
+        if (Math.abs(v.currentTime - at) < 0.1) switchStream('Видеопоток перестал отвечать.');
+        else if (v.readyState < 3) watchBuffer();
       }, 12000);
     }
 
@@ -1221,10 +1223,10 @@ html,body{
       }
     }, 1100);
 
-    // Preload hls.js eagerly if any HLS candidate exists and native HLS is missing
-    const probeElTmp = document.createElement('video');
-    const nativeHls = !!probeElTmp.canPlayType('application/vnd.apple.mpegurl');
-    if (!nativeHls && list.some(c => c.kind === 'HLS')) {
+    // WebView2 can advertise native HLS but reject a particular stream.
+    const nativeHls = !!document.createElement('video').canPlayType('application/vnd.apple.mpegurl');
+    if (list.some(c => c.kind === 'HLS')) {
+      if (nativeHls) list = list.flatMap(c => c.kind === 'HLS' ? [c, { ...c, native: true }] : [c]);
       loadHlsScript();
     }
 
@@ -1273,6 +1275,7 @@ html,body{
       }
       bindActiveVideo(winningEl, winningHls, winningCand, seekTo, autoPlay);
       if (winningEl.readyState >= 2) {
+        hostMessage('ready');
         hasFirstFrame = true;
         posterImg.classList.remove('visible');
         hideSpinner();
@@ -1318,7 +1321,7 @@ html,body{
         onProbeFail(p, `media error=${code}`);
       });
 
-      if (cand.kind === 'HLS' && !nativeHls) {
+      if (cand.kind === 'HLS' && !cand.native) {
         p.timer = setTimeout(() => onProbeFail(p, 'HLS timeout'), 22000);
         loadHlsScript().then(ok => {
           if (gen !== raceGen || settled || p.dead) return;

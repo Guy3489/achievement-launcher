@@ -29,6 +29,28 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    var movies = Trailer.ParseAll("""{"10":{"data":{"movies":[{"mp4":{"max":"https://example.org/a"}},{"webm":"https://example.org/a"},{"name":"B","hls_h264":"https://example.org/b.m3u8"},{"mp4":"file:///bad"}]}}}""", 10);
+    Check(movies.Length == 2 && movies[1].Title == "B", "distinct official movie fallback");
+    using var store = JsonDocument.Parse("""{"pc_requirements":{"minimum":"<b>CPU</b><br>RAM &amp; GPU"},"platforms":{"windows":true,"mac":false},"genres":[{"description":"RPG"}]}""");
+    var facts = MainWindow.ParseStoreFacts(store.RootElement);
+    Check(facts["Windows · минимум"] == "CPU\nRAM & GPU" && facts["Платформы"] == "Windows" && facts["Жанры"] == "RPG", "game specifications");
+
+    AchievementItem[] targets = [
+        new() { Id = "a", Name = "Unlocked", RarityPercent = 99, IsUnlocked = true },
+        new() { Id = "b", Name = "Secret", RarityPercent = 98, IsHidden = true },
+        new() { Id = "c", Name = "DLC", RarityPercent = 97, IsDlcAchievement = true },
+        new() { Id = "d", Name = "Common", RarityPercent = 80 },
+        new() { Id = "e", Name = "Pinned", RarityPercent = 30, IsPinned = true },
+        new() { Id = "f", Name = "Rare", RarityPercent = 1 }];
+    Check(MainWindow.Recommend(targets)?.Id == "d" && MainWindow.Recommend(targets[..3]) == null, "eligible next goal");
+    var plan = new GamePlan { Name = "Game" };
+    Check(plan.Suggest(targets) == 3 && plan.Goals[0].AchievementId == "e" && plan.Suggest(targets) == 0, "route recommendations and duplicates");
+    Check(plan.Add(" Chapter 1 ") && !plan.Add("chapter 1"), "personal goal");
+    var plansFile = Path.Combine(root.FullName, "routes.dat");
+    plan.Goals[2].Done = true;
+    PrivacyStorageService.SaveProtectedJson(plansFile, new[] { plan });
+    Check(PrivacyStorageService.LoadProtectedJson<List<GamePlan>>(plansFile)![0].Goals[2].Done, "protected route round trip");
+
     var movie = Trailer.Parse("""{"10":{"data":{"movies":[{"name":"bad"},{"name":"OK","webm":{"480":"http://example.org/a.webm"},"hls_h264":"https://example.org/b.m3u8"}]}}}""", 10);
     Check(movie?.Title == "OK" && movie.Candidates.Length == 2 && movie.Candidates[0].StartsWith("https:"), "trailer metadata");
     var html = MainWindow.BuildReleaseVideoPlayerHtml(movie!, 7);
@@ -36,6 +58,52 @@ try
         html.Contains("\"session\":7") && html.Length < 2000000, "WebView template");
     if (Environment.GetEnvironmentVariable("HlsDir") != null)
         Check(!html.Contains("__HLS_BASE64__") && html.Length > 300000, "bundled HLS engine");
+
+    if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
+    {
+        Exception? error = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                System.Windows.Application.ResourceAssembly = typeof(MainWindow).Assembly;
+                var app = new System.Windows.Application();
+                var window = new MainWindow();
+                var panel = (System.Windows.FrameworkElement)window.Content;
+                var size = new System.Windows.Size(880, 515);
+                void Layout()
+                {
+                    panel.Measure(size);
+                    panel.Arrange(new System.Windows.Rect(size));
+                    panel.UpdateLayout();
+                }
+                Layout();
+                Check(window.AchievementsList.ActualHeight > 90 && window.BtnSettings.ActualWidth > 65, "compact WPF layout");
+                void Click(System.Windows.Controls.Button btn) =>
+                    btn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                Click(window.BtnSettings);
+                foreach (var page in new[] {window.PrefTheme,window.PrefGames,window.PrefSteam,window.PrefUpdate})
+                {
+                    page.IsChecked = true;
+                    Layout();
+                    Check(window.SettingsOverlay.ActualHeight > 300 && page.ActualWidth > 60, "settings " + page.Name);
+                }
+                window.SettingsOverlay.Visibility = System.Windows.Visibility.Collapsed;
+                Click(window.RouteButton);
+                Layout();
+                Check(window.NewGame.ActualWidth > 100, "route with no Steam account");
+                window.RouteOverlay.Visibility = System.Windows.Visibility.Collapsed;
+                window.TabGameInfo.IsChecked = true;
+                Layout();
+                Check(window.TabDiscussions.ActualWidth > 40 && window.AchievementsTabContent.Visibility == System.Windows.Visibility.Collapsed, "nested discussions");
+            }
+            catch (Exception ex) { error = ex; }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (error != null) throw new Exception("WPF smoke test failed", error);
+    }
 
     byte[] bytes = [77, 90, 1, 2, 3];
     string filename = GitHubUpdateService.Installer;

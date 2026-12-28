@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/launcher-icon-1.0.9]
+    branches: [main, fix/ux-1.1.0]
   pull_request:
     branches: [main]
 permissions:
@@ -42,7 +42,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.0.9 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.0 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -53,22 +53,25 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.0.9
+      - name: Verify and publish v1.1.0
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.0.9 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.0.9 · Windows x64" --notes-file - \
+          gh release create v1.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.0 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.0.9-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Исправление значка Windows
+            AchievementLauncher-v1.1.0-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Следующая цель
 
-          Монограмма **AL** заменяет стандартный значок Windows. Новая иконка встроена в лаунчер, загрузчик и установщик. Ярлыки на рабочем столе и в меню «Пуск» используют тот же значок.
+          Запустите игру из библиотеки Steam. Лаунчер определит её по окну процесса и попробует загрузить статистику. Внутри списка достижений появится подсказка с кнопкой **Гайд**. Рекомендация основана на редкости среди закрытых достижений без скрытых и распознанных DLC. Это оценка, а не точное расстояние до цели.
 
-          Обновиться можно через **Настройки → Проверить** или запустить **AchievementLauncher-Setup-win-x64.exe**. Для переносной версии распакуйте весь архив **AchievementLauncher-v1.0.9-win-x64.zip** в отдельную папку.
+          - Нажатие на значок игры открывает **Об игре** с характеристиками, прогрессом и обсуждениями.
+          - **Мой маршрут** сохраняет личные цели для Steam и игр, добавленных вручную.
+          - Обновлены меню, поиск, настройки и восстановление трейлера при сбоях загрузки.
+          - Автоопределение включено по умолчанию. Отключить его можно в **Настройки → Steam**.
 
-          Если Windows сохранила старую иконку на панели задач, открепите прежний ярлык и закрепите обновлённое приложение заново.
+          Для обновления используйте **AchievementLauncher-Setup-win-x64.exe** или проверку в настройках. Для переносной версии распакуйте весь ZIP в отдельную папку.
           NOTES

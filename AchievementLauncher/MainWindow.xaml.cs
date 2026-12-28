@@ -74,6 +74,8 @@ namespace AchievementLauncher
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
+        internal bool SteamState { get; set; }
+        internal bool HasLocalEdit => SteamState != IsUnlocked;
         private bool _isUnlocked;
         public bool IsUnlocked
         {
@@ -3830,6 +3832,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     Name = string.IsNullOrWhiteSpace(ach.Name) ? achId : ach.Name,
                     Description = desc,
                     IsUnlocked = isUnlocked,
+                    SteamState = isUnlocked,
                     UnlockTime = isUnlocked ? ach.UnlockTime : null,
                     IsHidden = string.IsNullOrWhiteSpace(desc),
                     IsDlcAchievement = DetectDlcAchievement(achId, desc),
@@ -3904,7 +3907,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 bool anyChanged = false;
                 foreach (var item in _achievements)
                 {
-                    if (string.IsNullOrWhiteSpace(item.Id) || !fresh.TryGetValue(item.Id, out var ach)) continue;
+                    if (!item.HasLocalEdit || string.IsNullOrWhiteSpace(item.Id) || !fresh.TryGetValue(item.Id, out var ach)) continue;
                     if (item.IsUnlocked && !ach.State) { ach.Trigger(); anyChanged = true; }
                     else if (!item.IsUnlocked && ach.State) { ach.Clear(); anyChanged = true; }
                 }
@@ -3926,7 +3929,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     foreach (var item in _achievements)
                         if (!string.IsNullOrWhiteSpace(item.Id) && fresh.TryGetValue(item.Id, out var ach))
                         {
-                            item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
+                            item.SteamState = ach.State; item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
                             ApplyAchievementIconForState(expectedAppId, item);
                             if (ach.State) unlockedCount++;
                         }
@@ -4711,7 +4714,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     foreach (var item in _achievements)
                         if (!string.IsNullOrWhiteSpace(item.Id) && fresh.TryGetValue(item.Id, out var ach))
                         {
-                            item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
+                            item.SteamState = ach.State; item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
                             ApplyAchievementIconForState(_lastSelectedAppId, item);
                             if (ach.State) stillUnlocked++;
                         }
@@ -4749,7 +4752,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 var fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
                 foreach (var item in _achievements)
                 {
-                    if (string.IsNullOrWhiteSpace(item.Id) || !fresh.TryGetValue(item.Id, out var ach)) continue;
+                    if (!item.HasLocalEdit || string.IsNullOrWhiteSpace(item.Id) || !fresh.TryGetValue(item.Id, out var ach)) continue;
                     if (item.IsUnlocked && !ach.State) ach.Trigger(); else if (!item.IsUnlocked && ach.State) ach.Clear();
                 }
                 if (!SteamUserStats.StoreStats())
@@ -4772,7 +4775,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     foreach (var item in _achievements)
                         if (!string.IsNullOrWhiteSpace(item.Id) && fresh.TryGetValue(item.Id, out var ach))
                         {
-                            item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
+                            item.SteamState = ach.State; item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
                             ApplyAchievementIconForState(_lastSelectedAppId, item);
                             if (ach.State) unlockedCount++;
                         }

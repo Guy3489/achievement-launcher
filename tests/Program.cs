@@ -43,6 +43,10 @@ try
         new() { Id = "e", Name = "Pinned", RarityPercent = 30, IsPinned = true },
         new() { Id = "f", Name = "Rare", RarityPercent = 1 }];
     Check(MainWindow.Recommend(targets)?.Id == "d" && MainWindow.Recommend(targets[..3]) == null, "eligible next goal");
+    var unchanged = new AchievementItem { IsUnlocked = false, SteamState = false };
+    Check(!unchanged.HasLocalEdit, "unchanged row must not overwrite remote unlock");
+    unchanged.IsUnlocked = true;
+    Check(unchanged.HasLocalEdit, "explicit change detected");
     var plan = new GamePlan { Name = "Game" };
     Check(plan.Suggest(targets) == 3 && plan.Goals[0].AchievementId == "e" && plan.Suggest(targets) == 0, "route recommendations and duplicates");
     Check(plan.Add(" Chapter 1 ") && !plan.Add("chapter 1"), "personal goal");
@@ -66,7 +70,6 @@ try
         {
             try
             {
-                System.Windows.Application.ResourceAssembly = typeof(MainWindow).Assembly;
                 var app = new System.Windows.Application();
                 var window = new MainWindow();
                 var panel = (System.Windows.FrameworkElement)window.Content;
@@ -81,6 +84,14 @@ try
                 Check(window.AchievementsList.ActualHeight > 90 && window.BtnSettings.ActualWidth > 65, "compact WPF layout");
                 void Click(System.Windows.Controls.Button btn) =>
                     btn.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                window.ShowHint(targets[3], "app:d");
+                Layout();
+                Check(window.NextPanel.ActualHeight > 50 && window.NextPanel.ActualHeight <= window.AchievementsList.ActualHeight &&
+                    System.Windows.Controls.Grid.GetRow(window.NextPanel) == System.Windows.Controls.Grid.GetRow(window.AchievementsList) &&
+                    window.NextPanel.DataContext == targets[3], "achievement popup inside list");
+                window.HideHint();
+                window.ShowHint(targets[3], "app:d");
+                Check(window.NextPanel.Visibility == System.Windows.Visibility.Collapsed, "dismissed hint stays hidden");
                 Click(window.BtnSettings);
                 foreach (var page in new[] {window.PrefTheme,window.PrefGames,window.PrefSteam,window.PrefUpdate})
                 {

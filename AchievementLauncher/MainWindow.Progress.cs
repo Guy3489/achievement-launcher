@@ -91,13 +91,14 @@ public partial class MainWindow
                     (_connectedAppId == 0 || _connectedAppId == id) && TabAchievements.IsChecked == true &&
                     !SettingsOverlay.IsVisible && !AchievementDetailOverlay.IsVisible && !RouteOverlay.IsVisible &&
                     !UpdateOverlay.IsVisible && !SearchBox.IsKeyboardFocusWithin && !AchSearchBox.IsKeyboardFocusWithin &&
-                    _currentGame?.AppId == (preferred == 0 ? (uint?)null : preferred))
+                    (_currentGame?.AppId ?? 0) == preferred)
                     await FollowRunningAsync();
             }
             if (_running == null || _currentGame != _running || !IsSteamConnectedToCurrentGame() ||
                 _autoSaveTimer?.IsEnabled == true || !_steamLock.Wait(0)) return;
             try
             {
+                if (_achievements.Any(a => a.HasLocalEdit)) return;
                 var latest = SafeReadSteamAchievements();
                 if (latest.Count == 0) return;
                 var unlocked = latest.Where(a => a.State).Select(a => a.Identifier).ToHashSet();
@@ -192,11 +193,16 @@ public partial class MainWindow
             return;
         }
         string hint = key + ":" + _next.Id;
-        NextPanel.DataContext = _next;
-        NextTitle.Text = _next.Name;
-        NextReason.Text = _next.RarityPercent is double rate ? $"Получили {rate:0.##}% игроков · оценка по редкости" :
-            "Возможная цель · данных о редкости нет";
+        ShowHint(_next, hint);
+    }
+
+    internal void ShowHint(AchievementItem next, string hint)
+    {
         if (_shownHint == hint) return;
+        NextPanel.DataContext = next;
+        NextTitle.Text = next.Name;
+        NextReason.Text = next.RarityPercent is double rate ? $"Получили {rate:0.##}% игроков · оценка по редкости" :
+            "Возможная цель · данных о редкости нет";
         _shownHint = hint;
         NextPanel.Visibility = Visibility.Visible;
         if (!_settings.ReducedMotion) NextPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
@@ -204,7 +210,7 @@ public partial class MainWindow
         _hintTimer.Start();
     }
 
-    private void HideHint()
+    internal void HideHint()
     {
         _hintTimer.Stop();
         NextPanel.Visibility = Visibility.Collapsed;

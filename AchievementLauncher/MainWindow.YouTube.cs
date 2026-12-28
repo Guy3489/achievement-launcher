@@ -182,9 +182,10 @@ public partial class MainWindow
                     var env = await GetSharedWebViewEnvAsync();
                     if (!current()) return;
                     await view.EnsureCoreWebView2Async(env);
-                    view.CoreWebView2.SetVirtualHostNameToFolderMapping(PlayerHost,
+                    var initialized = view.CoreWebView2 ?? throw new IOException("WebView2 не запустился.");
+                    initialized.SetVirtualHostNameToFolderMapping(PlayerHost,
                         Path.Combine(AppContext.BaseDirectory, "Player"), CoreWebView2HostResourceAccessKind.Deny);
-                    view.CoreWebView2.NavigationStarting += (_, args) =>
+                    initialized.NavigationStarting += (_, args) =>
                     {
                         if (!args.Uri.StartsWith("https://" + PlayerHost + "/YouTube.html?", StringComparison.Ordinal))
                             args.Cancel = true;
@@ -193,14 +194,16 @@ public partial class MainWindow
             }
             finally { _webViewInitLock.Release(); }
             if (!current()) return;
-            var core = view.CoreWebView2;
+            var core = view.CoreWebView2 ?? throw new IOException("WebView2 недоступен.");
             string address = "https://" + PlayerHost + "/YouTube.html?session=" + Guid.NewGuid().ToString("N") +
                 string.Concat(matches.Select(c => "&v=" + c.Id));
             bool responded = false;
             void Message(object? sender, CoreWebView2WebMessageReceivedEventArgs args)
             {
                 if (args.Source != address || !current()) return;
-                string message = args.TryGetWebMessageAsString();
+                string message;
+                try { message = args.TryGetWebMessageAsString(); }
+                catch (ArgumentException) { return; }
                 if (message == "failed")
                 {
                     responded = true;
@@ -227,7 +230,10 @@ public partial class MainWindow
             await Task.Delay(TimeSpan.FromSeconds(55), ct);
             if (!responded && current())
             {
+                core.WebMessageReceived -= handler;
                 view.Visibility = Visibility.Hidden;
+                await view.ExecuteScriptAsync("window.launcherPause?.()");
+                if (!current()) return;
                 status.Text = "YouTube не ответил. Попробуйте другой ролик.";
                 failed();
             }

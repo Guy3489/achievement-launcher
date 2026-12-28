@@ -24,6 +24,7 @@ UsePreviousAppDir=yes
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\{#Launcher}
+SetupIconFile=Assets\AchievementLauncher.ico
 WizardStyle=modern
 
 [Languages]
@@ -37,8 +38,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
-Name: "{autoprograms}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"
-Name: "{autodesktop}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autoprograms}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; IconFilename: "{app}\{#Launcher}"; WorkingDir: "{app}"
+Name: "{autodesktop}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; IconFilename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Achievement Launcher}"; Flags: postinstall nowait skipifsilent runasoriginaluser

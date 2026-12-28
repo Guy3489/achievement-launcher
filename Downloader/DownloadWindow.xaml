@@ -1,7 +1,7 @@
 <Window x:Class="LauncherDownload.DownloadWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Achievement Launcher • Загрузка" Width="560" Height="364"
+ Icon="/Assets/AchievementLauncher.ico" Title="Achievement Launcher • Загрузка" Width="560" Height="364"
  ResizeMode="CanMinimize" WindowStartupLocation="CenterScreen" Background="#121417"
  Foreground="#F0F2F5" FontFamily="Segoe UI" UseLayoutRounding="True"
  Loaded="StartCheck" Closing="WindowClosing">
@@ -34,11 +34,8 @@
       <RowDefinition Height="58"/><RowDefinition Height="*"/><RowDefinition Height="40"/>
     </Grid.RowDefinitions>
     <DockPanel>
-      <Border Width="46" Height="46" CornerRadius="12" Background="#1B2C46" VerticalAlignment="Center">
-        <Path Data="M8,3 L24,3 L24,12 C24,23 8,23 8,12 Z M8,6 H3 Q3,15 9,15 M24,6 H29 Q29,15 23,15 M16,20 V26 M10,27 H22"
-         Stroke="#71A8FF" StrokeThickness="2.2" StrokeLineJoin="Round" StrokeEndLineCap="Round"
-         HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" Width="26"/>
-      </Border>
+      <Image Width="48" Height="48" Source="/Assets/AchievementLauncher.ico"
+             RenderOptions.BitmapScalingMode="HighQuality" VerticalAlignment="Center"/>
       <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
         <TextBlock Text="Achievement Launcher" FontSize="21" FontWeight="SemiBold"/>
         <TextBlock Text="Guy3489   /   Windows x64" FontSize="12" Foreground="#9BA9BD" Margin="0,3,0,0"/>

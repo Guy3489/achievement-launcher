@@ -1,6 +1,6 @@
 # Achievement Launcher
 
-**Версия 1.0.8 · Windows x64**  
+**Версия 1.0.9 · Windows x64**  
 Локальная библиотека Steam, достижения, редкость, закреплённые цели и официальные трейлеры в одном окне. Автор — **Guy3489**.
 
 [Скачать загрузчик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) · [Прямой установщик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) · [Все релизы](https://github.com/Guy3489/achievement-launcher/releases)
@@ -11,7 +11,7 @@
 | --- | --- |
 | [AchievementLauncher-Download.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) | Небольшой загрузчик. Покажет версию и размер. Нажмите **Скачать**, дождитесь проверки SHA-256 и выберите **Установить**. Нужен .NET Framework 4.8. |
 | [AchievementLauncher-Setup-win-x64.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) | Полный установщик с ярлыками и удалением через настройки Windows. Подходит для обновления поверх старой установки. |
-| [AchievementLauncher-v1.0.8-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.0.8/AchievementLauncher-v1.0.8-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
+| [AchievementLauncher-v1.0.9-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.0.9/AchievementLauncher-v1.0.9-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
 
 В установщик и ZIP уже включена среда .NET 10. Устанавливать SDK для запуска не нужно. Для встроенного видео и обсуждений нужен Microsoft Edge WebView2 Runtime. Для работы со статистикой запустите Steam и войдите в свой аккаунт.
 
@@ -25,6 +25,10 @@
 4. На вкладке **Официальный трейлер** доступны управление качеством, скоростью, звуком и повтором. Если поток прервался, нажмите **Повторить** для получения свежих ссылок или **В Steam** для открытия страницы игры.
 
 Список строится по доступным локальным данным Steam. Он может отличаться от онлайн-библиотеки. Категория «Чужие» не подтверждает отсутствие лицензии. Некоторые игры ограничивают доступ к достижениям, статистике или трейлерам.
+
+## Что изменилось в 1.0.9
+
+У лаунчера теперь собственная иконка — монограмма **AL** в контрастной рамке. Она отображается в окне приложения, на панели задач, на ярлыках, в загрузчике и установщике. Если на панели задач после обновления остался старый значок, открепите его и закрепите запущенную версию заново.
 
 ## Что изменилось в 1.0.8
 

@@ -28,6 +28,38 @@ function Invoke-SetupCheck([string]$Path, [string]$Options) {
 }
 
 $download = (Resolve-Path './dist/AchievementLauncher-Download.exe').Path
+# Check the actual shell icons in the binaries, not just the source .ico.
+Add-Type -AssemblyName System.Drawing
+function Test-LauncherIcon([string]$Path) {
+    $expected = [Drawing.Icon]::new((Resolve-Path './Assets/AchievementLauncher.ico').Path, 32, 32)
+    $actual = [Drawing.Icon]::ExtractAssociatedIcon($Path)
+    if (!$actual) { throw "No icon in $Path" }
+    $source = $expected.ToBitmap()
+    $binary = $actual.ToBitmap()
+    try {
+        $errorSum = 0
+        foreach ($y in 0..31) {
+            foreach ($x in 0..31) {
+                $a = $source.GetPixel($x, $y)
+                $b = $binary.GetPixel([Math]::Floor($x * $binary.Width / 32), [Math]::Floor($y * $binary.Height / 32))
+                $errorSum += [Math]::Abs($a.A - $b.A)
+                foreach ($c in 'R','G','B') {
+                    $errorSum += [Math]::Abs($a.$c * $a.A - $b.$c * $b.A) / 255
+                }
+            }
+        }
+        if ($errorSum / 4096 -gt 24) { throw "Unexpected shell icon in $Path" }
+        Write-Host "AL icon OK: $Path"
+    } finally {
+        $source.Dispose()
+        $binary.Dispose()
+        $expected.Dispose()
+        $actual.Dispose()
+    }
+}
+Test-LauncherIcon $download
+Test-LauncherIcon $setup.Path
+Test-LauncherIcon (Join-Path $portable 'AchievementLauncher.exe')
 $loader = Start-Process -FilePath $download -WindowStyle Hidden -PassThru
 try {
     if (!$loader.WaitForInputIdle(15000)) { throw 'Downloader failed to start' }
@@ -40,6 +72,7 @@ try {
 Write-Host 'Standalone downloader startup OK'
 Test-LauncherWindow $portable
 Invoke-SetupCheck $setup "/DIR=`"$installed`""
+Test-LauncherIcon (Join-Path $installed 'AchievementLauncher.exe')
 Test-LauncherWindow $installed
 Invoke-SetupCheck $setup ''
 $exe = Join-Path $installed 'AchievementLauncher.exe'

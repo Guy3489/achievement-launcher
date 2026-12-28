@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/windows-release-1.0.8]
+    branches: [main, fix/launcher-icon-1.0.9]
   pull_request:
     branches: [main]
 permissions:
@@ -42,7 +42,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.0.8 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.0.9 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -53,27 +53,22 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.0.8
+      - name: Verify and publish v1.0.9
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.0.8 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.0.8 · Windows x64" --notes-file - \
+          gh release create v1.0.9 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.0.9 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.0.8-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Установка
-          - **AchievementLauncher-Download.exe** — новый загрузчик с индикатором скорости, отменой и проверкой SHA-256. Нужен .NET Framework 4.8.
-          - **AchievementLauncher-Setup-win-x64.exe** — полный установщик. Закройте старую версию перед обновлением.
-          - **AchievementLauncher-v1.0.8-win-x64.zip** — распакуйте целиком и запустите AchievementLauncher.exe.
+            AchievementLauncher-v1.0.9-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Исправление значка Windows
 
-          ## Изменения
-          - В установщик и ZIP включён .NET 10. Устранена путаница версий и неполных сборок.
-          - Исправлены выбор игры при обновлении списка, определение установленных игр, сохранение настроек и переключение панели клавишей Tab.
-          - Сохранение достижений проверяет готовность статистики нужной игры. Сброс достижений больше не вызывает общий сброс статистики.
-          - Плеер ждёт первого кадра, меняет поток при зависании, сохраняет позицию и запрашивает новые ссылки по кнопке «Повторить». Включён hls.js.
+          Монограмма **AL** заменяет стандартный значок Windows. Новая иконка встроена в лаунчер, загрузчик и установщик. Ярлыки на рабочем столе и в меню «Пуск» используют тот же значок.
 
-          Для встроенного видео нужен WebView2. Проверки CI проводились без входа в аккаунт Steam.
+          Обновиться можно через **Настройки → Проверить** или запустить **AchievementLauncher-Setup-win-x64.exe**. Для переносной версии распакуйте весь архив **AchievementLauncher-v1.0.9-win-x64.zip** в отдельную папку.
+
+          Если Windows сохранила старую иконку на панели задач, открепите прежний ярлык и закрепите обновлённое приложение заново.
           NOTES

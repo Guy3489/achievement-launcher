@@ -12,6 +12,22 @@ static void Check(bool ok, string name)
     Console.WriteLine("OK " + name);
 }
 
+if (args is ["--steam-session", var key, var fixtureApp] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+{
+    using var pipe = new System.IO.Pipes.NamedPipeClientStream(".", "AL-" + key, System.IO.Pipes.PipeDirection.InOut);
+    pipe.Connect(5000);
+    using var input = new StreamReader(pipe);
+    using var output = new StreamWriter(pipe) { AutoFlush = true };
+    var reply = new SteamReply(Items: [new SteamEntry("one", "Test", "Test", false, null)], Account: "test");
+    output.WriteLine(JsonSerializer.Serialize(reply));
+    while (input.ReadLine() != null)
+    {
+        if (fixtureApp == "102") return;
+        output.WriteLine(JsonSerializer.Serialize(reply));
+    }
+    return;
+}
+
 if (args is ["--test-window"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
 {
     var display = new Thread(() =>
@@ -86,6 +102,20 @@ try
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
         {
             string exe = Path.Combine(AppContext.BaseDirectory, "Launcher.Tests.exe");
+            await using (var normal = await SteamSession.StartAsync(101, default, exe))
+            {
+                Check((await normal.SendAsync(new())).Items?.Count == 1, "read Steam worker snapshot");
+                await normal.DisposeAsync();
+                Check(!normal.Alive, "worker closed on disconnect");
+            }
+            await using (var stopped = await SteamSession.StartAsync(102, default, exe))
+            {
+                var ended = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                stopped.Exited += _ => ended.TrySetResult(true);
+                try { await stopped.SendAsync(new()); throw new Exception("missing disconnect"); }
+                catch (Exception ex) when (ex is IOException or OperationCanceledException) { }
+                Check(await ended.Task.WaitAsync(TimeSpan.FromSeconds(5)) && !stopped.Alive, "launcher survives external worker stop during request");
+            }
             using var fixture = Process.Start(new ProcessStartInfo(exe, "--test-window") { UseShellExecute = false })!;
             var folders = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase) {
                 [Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)] = 101,

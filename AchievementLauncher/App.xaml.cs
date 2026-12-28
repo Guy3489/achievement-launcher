@@ -1,14 +1,20 @@
-﻿using System.Configuration;
-using System.Data;
 using System.Windows;
 
-namespace AchievementLauncher
-{
-    /// <summary>
-    /// Interaction logic for App.xaml
-    /// </summary>
-    public partial class App : Application
-    {
-    }
+namespace AchievementLauncher;
 
+public partial class App : Application
+{
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        if (e.Args is ["--steam-session", var pipe, var game])
+        {
+            StartupUri = null;
+            int code = 1;
+            if (Guid.TryParseExact(pipe, "N", out _) && uint.TryParse(game, out uint id) && id != 0)
+                code = Task.Run(() => SteamSession.Serve(pipe, id)).GetAwaiter().GetResult();
+            Shutdown(code);
+            return;
+        }
+        base.OnStartup(e);
+    }
 }

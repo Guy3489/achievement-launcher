@@ -1,7 +1,6 @@
 ﻿using AchievementLauncher.Services;
 using Microsoft.Web.WebView2.Core;
 using Steamworks;
-using Steamworks.Data;
 using System;
 using System.Collections;
 using System.Collections.Concurrent;
@@ -189,7 +188,6 @@ namespace AchievementLauncher
                 return brush;
             });
 
-        public Achievement RawAchievement { get; set; }
 
         private BitmapSource? _icon;
         public BitmapSource? Icon
@@ -248,20 +246,7 @@ namespace AchievementLauncher
             }
         }
 
-        private string GetCurrentPinUserKey()
-        {
-            try
-            {
-                if (SteamClient.IsValid && SteamClient.SteamId.Value != 0)
-                    return SteamClient.SteamId.Value.ToString();
-            }
-            catch (Exception ex)
-            {
-                LogCrash(ex);
-            }
-
-            return "guest";
-        }
+        private string GetCurrentPinUserKey() => _session?.Initial.Account ?? "guest";
 
         private string MakePinStorageKey(uint appId, string? userKey = null)
         {
@@ -555,7 +540,6 @@ namespace AchievementLauncher
         private DispatcherTimer? _toastTimer;
         private DispatcherTimer? _seasonTimer;
         private DispatcherTimer? _autoSaveTimer;
-        private DispatcherTimer? _steamCallbackTimer;
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -1420,40 +1404,6 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
         }
 
-        private static bool? TryCheckSteamworksSubscription(uint appId)
-        {
-            try
-            {
-                if (!SteamClient.IsValid) return null;
-                var method = typeof(SteamApps).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
-                    .FirstOrDefault(m => m.Name is "IsSubscribedToApp" or "IsSubscribedApp" or "BIsSubscribedApp");
-                if (method == null || method.GetParameters().Length != 1) return null;
-                var pType = method.GetParameters()[0].ParameterType;
-
-                object? arg = null;
-                if (pType == typeof(uint))
-                {
-                    arg = appId;
-                }
-                else
-                {
-                    var implicitConversion = pType
-                        .GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
-                        .FirstOrDefault(m =>
-                            m.Name == "op_Implicit" &&
-                            m.ReturnType == pType &&
-                            m.GetParameters() is { Length: 1 } parameters &&
-                            parameters[0].ParameterType == typeof(uint));
-
-                    if (implicitConversion != null)
-                        arg = implicitConversion.Invoke(null, new object[] { appId });
-                }
-
-                if (arg == null) return null;
-                return method.Invoke(null, new[] { arg }) is bool result ? result : null;
-            }
-            catch (Exception ex) { LogCrash(ex); return null; }
-        }
 
         private LicenseCheckResult CheckGameLicenseCached(uint appId, bool forceRefresh = false)
         {
@@ -1478,11 +1428,11 @@ private async Task OpenDiscussionsInsideAreaAsync()
         {
             if (_currentGame == null) { _currentGameHasLicense = false; return; }
             uint appId = _currentGame.AppId;
-            if (SteamClient.IsValid && _connectedAppId == appId)
+            if (_session is { Alive: true } session && session.AppId == appId)
             {
                 try
                 {
-                    if (SteamApps.IsSubscribedFromFamilySharing)
+                    if (session.Initial.Shared)
                     {
                         _currentGame.IsFromOtherAccount = true;
                         UpdateFilterCounters(_allGames);
@@ -1491,7 +1441,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                         _licenseCache[appId] = new LicenseCheckResult(true, "Доступ через семейную библиотеку Steam");
                         return;
                     }
-                    if (SteamApps.IsSubscribed)
+                    if (session.Initial.Subscribed)
                     {
                         _currentGame.IsFromOtherAccount = false;
                         _currentGameHasLicense = true;
@@ -1503,13 +1453,6 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 catch (Exception ex) { LogCrash(ex); }
             }
 
-            bool? apiOwned = (_connectedAppId == appId) ? TryCheckSteamworksSubscription(appId) : null;
-            if (apiOwned.HasValue)
-            {
-                _currentGameHasLicense = apiOwned.Value;
-                ApplyLicenseToGame(_currentGame, new LicenseCheckResult(apiOwned.Value, apiOwned.Value ? "Steamworks" : "Нет подписки"));
-                return;
-            }
             var check = CheckGameLicenseCached(appId);
             _currentGameHasLicense = check.HasLicense;
             ApplyLicenseToGame(_currentGame, check);
@@ -1526,6 +1469,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 ShowToast("Нельзя запустить: нет лицензии", isError: true);
                 return;
             }
+            if (_manualStopId == _currentGame.AppId) _manualStopId = 0;
             OpenSteamOrWebUrl($"steam://rungameid/{_currentGame.AppId}");
         }
 
@@ -1547,7 +1491,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private bool IsSteamConnectedToCurrentGame() =>
             _currentGame != null &&
             _statsReadyAppId == _currentGame.AppId &&
-            SteamClient.IsValid &&
+            _session is { Alive: true } &&
             _connectedAppId != 0 &&
             _connectedAppId == _currentGame.AppId &&
             _lastSelectedAppId == _currentGame.AppId;
@@ -1568,49 +1512,15 @@ private async Task OpenDiscussionsInsideAreaAsync()
             BtnSelection.IsEnabled = BtnLockAll.IsEnabled = BtnUnlockAll.IsEnabled = isConnected;
             if (FindName("BtnConnectGame") is Button connectBtn)
             {
-                connectBtn.IsEnabled = hasGame;
+                connectBtn.IsEnabled = hasGame && !_disconnecting;
                 connectBtn.Content = _isConnectingSteam ? "Отменить" : (isConnected ? "Отключиться" : "Подключиться");
             }
-            if (FindName("BtnLaunchManual") is Button launchBtn) { launchBtn.IsEnabled = canLaunch; launchBtn.Content = launchLabel; }
+            if (FindName("BtnLaunchManual") is Button launchBtn) { launchBtn.IsEnabled = canLaunch && !_disconnecting; launchBtn.Content = launchLabel; }
             if (hasGame && !_currentGameHasLicense && StatusText != null) StatusText.Text = "Нельзя запустить: нет лицензии на текущем аккаунте.";
             RefreshProgress();
         }
 
-        private void StartSteamCallbackPump()
-        {
-            if (_steamCallbackTimer == null)
-            {
-                _steamCallbackTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
-                {
-                    Interval = TimeSpan.FromMilliseconds(16)
-                };
-                _steamCallbackTimer.Tick += (_, _) =>
-                {
-                    if (!SteamClient.IsValid) return;
-                    try
-                    {
-                        SteamClient.RunCallbacks();
-                    }
-                    catch (Exception ex)
-                    {
-                        LogCrash(ex);
-                        _steamCallbackTimer?.Stop();
-                        if (StatusText != null)
-                            StatusText.Text = $"Ошибка обработки Steam callbacks: {ex.Message}";
-                    }
-                };
-            }
-
-            if (!_steamCallbackTimer.IsEnabled)
-                _steamCallbackTimer.Start();
-        }
-
-        private void StopSteamCallbackPump()
-        {
-            _steamCallbackTimer?.Stop();
-        }
-
-        private static string? ResolveGameInstallDirectory(uint appId)
+        internal static string? ResolveGameInstallDirectory(uint appId)
         {
             if (appId == 0)
                 return null;
@@ -1768,7 +1678,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 {
                     try
                     {
-                        if (IsNonGameHelperProcess(process.ProcessName))
+                        if (process.Id == Environment.ProcessId || IsNonGameHelperProcess(process.ProcessName))
                             continue;
 
                         string? executable = process.MainModule?.FileName;
@@ -1787,260 +1697,162 @@ private async Task OpenDiscussionsInsideAreaAsync()
             return result;
         }
 
-        private async void StartGameProcessMonitor(uint appId)
+        private SteamSession? _session;
+        private uint _manualStopId;
+        private int _absentScans;
+        private bool _disconnecting;
+        private int _sessionEpoch;
+
+        private void SuppressAutoConnect(uint id)
         {
-            string? installDirectory = ResolveGameInstallDirectory(appId);
-            if (string.IsNullOrWhiteSpace(installDirectory) || !Directory.Exists(installDirectory))
-            {
-                _gameProcessMonitorTimer?.Stop();
-                _monitoredGameAppId = 0;
-                _monitoredGameInstallDirectory = null;
-                _gameProcessWasSeen = false;
-                if (_currentGame?.AppId == appId && StatusText != null)
-                    StatusText.Text = "Не удалось определить каталог игры. Автоотслеживание недоступно; отключение кнопкой всё равно работает.";
-                return;
-            }
+            _manualStopId = id;
+            _absentScans = 0;
+            ++_sessionEpoch;
+        }
 
+        private void StartGameProcessMonitor(uint appId)
+        {
             _monitoredGameAppId = appId;
-            _monitoredGameInstallDirectory = installDirectory;
-
-            List<int> processIds;
-            try { processIds = await Task.Run(() => GetGameProcessIds(installDirectory)); }
-            catch (Exception ex) { LogCrash(ex); processIds = new List<int>(); }
-
-            if (_monitoredGameAppId != appId || _connectedAppId != appId || !SteamClient.IsValid)
-                return;
-
-            _gameProcessWasSeen = processIds.Count > 0;
-            if (_currentGame?.AppId == appId)
-                _currentGame.IsRunning = _gameProcessWasSeen;
-
+            _monitoredGameInstallDirectory = _session?.Initial.Directory ?? _currentGame?.InstallFolder;
+            _gameProcessWasSeen = _running?.AppId == appId || _currentGame?.IsRunning == true;
             if (_gameProcessMonitorTimer == null)
             {
                 _gameProcessMonitorTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
-                {
-                    Interval = TimeSpan.FromSeconds(5)
-                };
+                    { Interval = TimeSpan.FromSeconds(3) };
                 _gameProcessMonitorTimer.Tick += async (_, _) => await CheckGameProcessAsync();
             }
-
             _gameProcessMonitorTimer.Start();
+            _ = CheckGameProcessAsync();
         }
 
         private async Task CheckGameProcessAsync()
         {
-            if (_isCheckingGameProcesses)
-                return;
-
+            if (_isCheckingGameProcesses || _closing || _disconnecting || _session is not { } session) return;
             _isCheckingGameProcesses = true;
             try
             {
-                uint appId = _monitoredGameAppId;
+                uint id = _monitoredGameAppId;
+                if (id == 0 || session.AppId != id) return;
+                if (!session.Alive)
+                {
+                    await DisconnectFromGameAsync("Steam завершил сеанс.", false, target: session);
+                    return;
+                }
                 string? directory = _monitoredGameInstallDirectory;
-
-                if (appId == 0 || string.IsNullOrWhiteSpace(directory))
-                    return;
-
-                if (_connectedAppId != appId)
-                {
-                    _gameProcessMonitorTimer?.Stop();
-                    return;
-                }
-
-                if (!SteamClient.IsValid)
-                {
-                    _gameProcessMonitorTimer?.Stop();
-                    _autoSaveTimer?.Stop();
-                    _autoSaveAppId = 0;
-                    _monitoredGameAppId = 0;
-                    _monitoredGameInstallDirectory = null;
-                    _gameProcessWasSeen = false;
-                    if (_currentGame?.AppId == appId) _currentGame.IsRunning = false;
-                    _connectedAppId = 0;
-                    UpdateConnectionButtonsState();
-                    if (_currentGame?.AppId == appId && StatusText != null)
-                        StatusText.Text = "Соединение со Steam завершено.";
-                    return;
-                }
-
-                List<int> processes;
-                try { processes = await Task.Run(() => GetGameProcessIds(directory)); }
-                catch (Exception ex) { LogCrash(ex); return; }
-
-                if (_monitoredGameAppId != appId || _connectedAppId != appId || !SteamClient.IsValid)
-                    return;
-
-                bool running = processes.Count > 0;
-                if (_currentGame?.AppId == appId) _currentGame.IsRunning = running;
-
+                if (string.IsNullOrWhiteSpace(directory)) return;
+                bool running = await Task.Run(() => GetGameProcessIds(directory).Count > 0);
+                if (_session != session || _disconnecting || _closing) return;
+                if (_currentGame?.AppId == id) _currentGame.IsRunning = running;
                 if (running) { _gameProcessWasSeen = true; return; }
-                if (!_gameProcessWasSeen) return;
-
-                _gameProcessMonitorTimer?.Stop();
-                _autoSaveTimer?.Stop();
-                _autoSaveAppId = 0;
-                _monitoredGameAppId = 0;
-                _monitoredGameInstallDirectory = null;
-                _gameProcessWasSeen = false;
-                if (_currentGame?.AppId == appId) _currentGame.IsRunning = false;
-                UpdateConnectionButtonsState();
-
-                if (_currentGame?.AppId == appId && StatusText != null)
-                {
-                    StatusText.Text =
-                        "Игра закрыта. Лаунчер работает. " +
-                        "Steamworks остаётся подключённым — отключите его кнопкой.";
-                }
+                // A manual SAM session without a running game is intentional.
+                if (_gameProcessWasSeen)
+                    await DisconnectFromGameAsync("Игра закрыта. Сеанс Steam завершён.", false, target: session);
             }
             catch (Exception ex) { LogCrash(ex); }
             finally { _isCheckingGameProcesses = false; }
         }
 
-        private static async Task WaitForProcessExitSafelyAsync(Process process)
+        private void SessionExited(SteamSession session)
         {
-            try { await process.WaitForExitAsync(); }
-            catch { }
+            if (Dispatcher.HasShutdownStarted) return;
+            _ = Dispatcher.InvokeAsync(async () =>
+            {
+                if (!_closing && _session == session)
+                    await DisconnectFromGameAsync("Steam завершил сеанс. Лаунчер остаётся открыт.", false, target: session);
+            });
         }
 
         private async Task CloseGameAndDisconnectAsync(uint appId, string gameName)
         {
-            if (!SteamClient.IsValid || _connectedAppId != appId)
-                return;
-
-            _gameProcessMonitorTimer?.Stop();
-            string? directory = ResolveGameInstallDirectory(appId);
-            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
-            {
-                await DisconnectFromGameAsync("Каталог игры не найден: Steamworks отключён. Саму игру закрой через Steam или внутри игры.");
-                return;
-            }
-
-            List<int> processIds = await Task.Run(() => GetGameProcessIds(directory));
-            if (processIds.Count == 0)
-            {
-                await DisconnectFromGameAsync("Процесс игры не обнаружен: Steamworks отключён. Проверь, закрыта ли сама игра.");
-                return;
-            }
-
-            if (_connectedAppId != appId || _currentGame?.AppId != appId) return;
-            if (MessageBox.Show($"Закрыть запущенную игру «{gameName}» и отключиться от Steamworks? Несохранённые данные могут быть потеряны.",
-                    "Отключение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-            {
-                _gameProcessMonitorTimer?.Start();
-                return;
-            }
-
-            var trackedProcesses = new List<Process>();
-            bool closeRequested = false;
-            foreach (int processId in processIds)
-            {
-                try
-                {
-                    var process = Process.GetProcessById(processId);
-                    if (process.HasExited) { process.Dispose(); continue; }
-                    trackedProcesses.Add(process);
-                    closeRequested |= process.CloseMainWindow();
-                }
-                catch (Exception ex) { LogCrash(ex); }
-            }
-
+            if (_disconnecting || _session is not { } session || session.AppId != appId) return;
+            _disconnecting = true;
+            UpdateConnectionButtonsState();
             try
             {
-                Task allExitTasks = Task.WhenAll(trackedProcesses.Select(WaitForProcessExitSafelyAsync));
-                await Task.WhenAny(allExitTasks, Task.Delay(TimeSpan.FromSeconds(15)));
-
-                bool stillRunning = trackedProcesses.Any(process =>
+                var directory = session.Initial.Directory ?? _currentGame?.InstallFolder;
+                var ids = string.IsNullOrWhiteSpace(directory) ? new List<int>() :
+                    await Task.Run(() => GetGameProcessIds(directory));
+                if (_closing || _session != session || _currentGame?.AppId != appId) return;
+                if (ids.Count > 0 && MessageBox.Show($"Закрыть игру «{gameName}» и отключиться от Steamworks? Сначала сохраните прогресс.",
+                    "Отключение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                if (_closing || _session != session) return;
+                SuppressAutoConnect(appId);
+                foreach (int pid in ids)
                 {
-                    try { return !process.HasExited; }
-                    catch { return false; }
-                });
-
-                if (_currentGame?.AppId == appId) _currentGame.IsRunning = stillRunning;
-
-                string status = !stillRunning
-                    ? $"Игра «{gameName}» закрыта. Steamworks отключён."
-                    : closeRequested
-                        ? $"Запрос на закрытие «{gameName}» отправлен, но игра ещё работает. Steamworks отключён; закрой игру вручную, если она осталась открыта."
-                        : $"Не удалось отправить запрос на закрытие «{gameName}». Steamworks отключён; закрой игру через Steam или внутри игры.";
-
-                await DisconnectFromGameAsync(status);
+                    try
+                    {
+                        using var process = Process.GetProcessById(pid);
+                        var file = process.MainModule?.FileName;
+                        if (!process.HasExited && file != null && file.StartsWith(
+                            System.IO.Path.TrimEndingDirectorySeparator(directory!) + System.IO.Path.DirectorySeparatorChar,
+                            StringComparison.OrdinalIgnoreCase)) process.CloseMainWindow();
+                    }
+                    catch (ArgumentException) { } // Exited since enumeration.
+                    catch (InvalidOperationException) { }
+                    catch (Exception ex) { LogCrash(ex); }
+                }
+                await DisconnectFromGameAsync("Сеанс Steam завершён.", target: session);
+                if (ids.Count > 0 && _currentGame?.AppId == appId && !_closing)
+                {
+                    await Task.Delay(1500);
+                    bool running = await Task.Run(() => GetGameProcessIds(directory!).Count > 0);
+                    if (!_closing && _currentGame?.AppId == appId && _session == null)
+                    {
+                        _currentGame.IsRunning = running;
+                        StatusText.Text = running ? "Лаунчер отключён. Игра ещё работает. Подтвердите выход в игре или остановите её в Steam."
+                            : "Игра закрыта. Сеанс Steam завершён.";
+                    }
+                }
             }
+            catch (Exception ex) { LogCrash(ex); }
             finally
             {
-                foreach (var process in trackedProcesses) process.Dispose();
+                _disconnecting = false;
+                if (!_closing) UpdateConnectionButtonsState();
             }
         }
 
-        private async Task DisconnectFromGameAsync(string? reasonStatus = null, bool showToast = true, uint? expectedAppId = null)
+        private async Task EndSessionLockedAsync(SteamSession session)
         {
+            if (_session != session) return;
+            _session = null;
+            session.Exited -= SessionExited;
+            _statsReadyAppId = _connectedAppId = _monitoredGameAppId = _autoSaveAppId = 0;
+            _gameProcessMonitorTimer?.Stop();
             _autoSaveTimer?.Stop();
-            _autoSaveAppId = 0;
+            _monitoredGameInstallDirectory = null;
+            _gameProcessWasSeen = false;
+            try { if (!_closing) UpdateConnectionButtonsState(); }
+            finally { await session.DisposeAsync(); }
+        }
 
-            bool lockAcquired = false;
+        private async Task DisconnectFromGameAsync(string? reasonStatus = null, bool showToast = true,
+            uint? expectedAppId = null, SteamSession? target = null)
+        {
+            target ??= _session;
+            if (target == null) return;
+            await _steamLock.WaitAsync();
             try
             {
-                lockAcquired = await _steamLock.WaitAsync(TimeSpan.FromSeconds(3));
-                if (!lockAcquired)
-                {
-                    if (StatusText != null)
-                        StatusText.Text = "Steam занят другим действием. Соединение пока не отключено — нажми кнопку ещё раз.";
-                    if (_connectedAppId != 0 && SteamClient.IsValid)
-                        _gameProcessMonitorTimer?.Start();
-                    return;
-                }
-
-                // A queued switch must not disconnect a newer session.
-                if (expectedAppId.HasValue && (_connectedAppId != expectedAppId || _currentGame?.AppId == expectedAppId))
-                    return;
-                _statsReadyAppId = 0;
-                _gameProcessMonitorTimer?.Stop();
-                _monitoredGameAppId = 0;
-                _monitoredGameInstallDirectory = null;
-                _gameProcessWasSeen = false;
-
-                StopSteamCallbackPump();
-
-                Exception? shutdownError = null;
-                await Task.Run(() =>
-                {
-                    try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
-                    catch (Exception ex) { shutdownError = ex; LogCrash(ex); }
-                    finally
-                    {
-                        Environment.SetEnvironmentVariable("SteamAppId", null);
-                        Environment.SetEnvironmentVariable("SteamGameId", null);
-                    }
-                });
-
-                if (shutdownError != null && SteamClient.IsValid)
-                {
-                    _gameProcessMonitorTimer?.Start();
-                    if (StatusText != null)
-                        StatusText.Text = "Steamworks не удалось отключить. Соединение остаётся активным; попробуй ещё раз.";
-                    UpdateConnectionButtonsState();
-                    return;
-                }
-
-                _connectedAppId = 0;
+                if (_session != target || _closing) return;
+                if (expectedAppId.HasValue && (target.AppId != expectedAppId || _currentGame?.AppId == expectedAppId)) return;
+                if (!expectedAppId.HasValue) SuppressAutoConnect(target.AppId);
+                await EndSessionLockedAsync(target);
+                if (_closing || _currentGame?.AppId != target.AppId) return;
+                if (!string.IsNullOrWhiteSpace(reasonStatus)) StatusText.Text = reasonStatus;
+                if (showToast) ShowToast("Сеанс Steam завершён");
             }
-            finally
-            {
-                if (lockAcquired) _steamLock.Release();
-            }
-
-            UpdateConnectionButtonsState();
-            if (!string.IsNullOrWhiteSpace(reasonStatus) && StatusText != null)
-                StatusText.Text = reasonStatus;
-            if (showToast)
-                ShowToast("Сессия SteamClient закрыта");
+            catch (Exception ex) { LogCrash(ex); }
+            finally { _steamLock.Release(); }
         }
 
         private async void BtnConnectGame_Click(object sender, RoutedEventArgs e)
         {
-            if (_currentGame == null) return;
+            if (_currentGame == null || _disconnecting) return;
 
             if (_isConnectingSteam)
             {
+                SuppressAutoConnect(_currentGame.AppId);
                 _connectCts?.Cancel();
                 Interlocked.Increment(ref _connectGeneration);
                 _isConnectingSteam = false;
@@ -2053,15 +1865,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             uint appId = _currentGame.AppId;
 
-            if (SteamClient.IsValid && _connectedAppId == appId)
+            if (_session?.AppId == appId)
             {
-                if (_statsReadyAppId != appId)
-                {
-                    await DisconnectFromGameAsync(showToast: false);
-                    if (_currentGame?.AppId == appId && _connectedAppId == 0 && !_closing)
-                        await LoadAchievementsAsync(appId);
-                    return;
-                }
                 await CloseGameAndDisconnectAsync(appId, _currentGame.Name);
                 return;
             }
@@ -3523,266 +3328,72 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
         }
 
-        private static List<Achievement> SafeReadSteamAchievements()
-        {
-            var result = new List<Achievement>();
-            if (!SteamClient.IsValid) return result;
-            IEnumerable<Achievement>? src = null;
-            try { src = SteamUserStats.Achievements; } catch (Exception ex) { LogCrash(ex); return result; }
-            if (src == null) return result;
-            IEnumerator<Achievement>? en = null;
-            try { en = src.GetEnumerator(); } catch (Exception ex) { LogCrash(ex); return result; }
-            if (en == null) return result;
-            using (en)
-            {
-                while (true)
-                {
-                    Achievement cur;
-                    try { if (!en.MoveNext()) break; cur = en.Current; } catch (Exception ex) { LogCrash(ex); break; }
-                    try { if (!string.IsNullOrWhiteSpace(cur.Identifier)) result.Add(cur); } catch (Exception ex) { LogCrash(ex); }
-                }
-            }
-            return result;
-        }
-
         private async Task LoadAchievementsAsync(uint appId)
         {
-            if (IsSteamConnectedToCurrentGame()) { RefreshAchievementsFromSteam(); UpdateConnectionButtonsState(); return; }
-            _statsReadyAppId = 0;
-
-            _connectCts?.Cancel(); _connectCts?.Dispose(); _connectCts = new CancellationTokenSource();
+            if (_closing || _disconnecting) return;
+            if (IsSteamConnectedToCurrentGame()) { RefreshAchievementsFromSteam(); return; }
+            _connectCts?.Cancel();
+            _connectCts?.Dispose();
+            _connectCts = new CancellationTokenSource();
             var ct = _connectCts.Token;
-            long generation = Interlocked.Increment(ref _connectGeneration);
-
+            long generation = ++_connectGeneration;
             _isConnectingSteam = true;
             UpdateConnectionButtonsState();
-            if (StatusText != null) StatusText.Text = "Подключение...";
-
-            bool lockAcquired = false;
-            TaskCompletionSource<Result>? statsReceivedTcs = null;
-            Action<SteamId, Result>? statsReceivedHandler = null;
+            StatusText.Text = "Подключение…";
+            bool Current() => !_closing && generation == _connectGeneration && _lastSelectedAppId == appId && !ct.IsCancellationRequested;
+            bool held = false;
+            SteamSession? pending = null;
             try
             {
-                lockAcquired = await _steamLock.WaitAsync(TimeSpan.FromSeconds(2), ct);
-                if (!lockAcquired) { if (StatusText != null) StatusText.Text = "Steam занят. Нажмите ещё раз или смотрите кэш."; return; }
-                if (ct.IsCancellationRequested || generation != _connectGeneration || _lastSelectedAppId != appId) return;
-
-                if (SteamClient.IsValid && _connectedAppId != appId)
-                {
-                    StopSteamCallbackPump();
-                    var shutdownTask = Task.Run(() =>
-                    {
-                        try
-                        {
-                            if (SteamClient.IsValid)
-                                SteamClient.Shutdown();
-                        }
-                        catch (Exception ex) { LogCrash(ex); }
-                        finally
-                        {
-                            Environment.SetEnvironmentVariable("SteamAppId", null);
-                            Environment.SetEnvironmentVariable("SteamGameId", null);
-                        }
-                    });
-
-                    if (await Task.WhenAny(shutdownTask, Task.Delay(800, ct)) != shutdownTask)
-                    {
-                        lockAcquired = false;
-                        _ = shutdownTask.ContinueWith(
-                            _ => _steamLock.Release(),
-                            CancellationToken.None,
-                            TaskContinuationOptions.ExecuteSynchronously,
-                            TaskScheduler.Default);
-
-                        _connectedAppId = 0;
-                        if (StatusText != null)
-                            StatusText.Text = "Отключение предыдущей игры заняло слишком много времени. Повторите подключение.";
-                        if (_achievements.Count == 0)
-                        {
-                            await LoadAchievementsFallbackPreviewAsync(appId);
-                            UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
-                        }
-                        return;
-                    }
-
-                    _connectedAppId = 0;
-                }
-
-                bool initOk = false;
-                Exception? initError = null;
-                uint initializedAppId = 0;
-
-                statsReceivedTcs = new TaskCompletionSource<Result>(TaskCreationOptions.RunContinuationsAsynchronously);
-                TaskCompletionSource<Result> statsSignal = statsReceivedTcs;
-                statsReceivedHandler = (steamId, result) =>
-                {
-                    if (SteamClient.IsValid && steamId == SteamClient.SteamId)
-                        statsSignal.TrySetResult(result);
-                };
-                SteamUserStats.OnUserStatsReceived += statsReceivedHandler;
-
-                var initTask = Task.Run(() =>
-                {
-                    try
-                    {
-                        Environment.SetEnvironmentVariable("SteamAppId", appId.ToString());
-                        Environment.SetEnvironmentVariable("SteamGameId", appId.ToString());
-                        SteamClient.Init(appId, asyncCallbacks: false);
-                        initializedAppId = appId;
-                        initOk = true;
-                    }
-                    catch (Exception ex) { initError = ex; }
-                });
-
-                if (await Task.WhenAny(initTask, Task.Delay(2500, ct)) != initTask)
-                {
-                    _connectedAppId = 0;
-                    lockAcquired = false;
-                    _ = initTask.ContinueWith(
-                        _ =>
-                        {
-                            try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
-                            catch (Exception ex) { LogCrash(ex); }
-                            finally
-                            {
-                                Environment.SetEnvironmentVariable("SteamAppId", null);
-                                Environment.SetEnvironmentVariable("SteamGameId", null);
-                                _steamLock.Release();
-                            }
-                        },
-                        CancellationToken.None,
-                        TaskContinuationOptions.ExecuteSynchronously,
-                        TaskScheduler.Default);
-
-                    if (ct.IsCancellationRequested || generation != _connectGeneration) return;
-                    if (StatusText != null) StatusText.Text = $"Таймаут подключения к Steam (AppID {appId}).";
-                    if (_achievements.Count == 0)
-                    {
-                        await LoadAchievementsFallbackPreviewAsync(appId);
-                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
-                    }
-                    return;
-                }
-
-                if (!initOk)
-                {
-                    try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
-                    catch (Exception ex) { LogCrash(ex); }
-                    finally
-                    {
-                        Environment.SetEnvironmentVariable("SteamAppId", null);
-                        Environment.SetEnvironmentVariable("SteamGameId", null);
-                    }
-
-                    throw initError ?? new InvalidOperationException("SteamClient.Init вернул ошибку");
-                }
-
-                if (ct.IsCancellationRequested || generation != _connectGeneration || _lastSelectedAppId != appId)
-                {
-                    await Task.Run(() =>
-                    {
-                        try { if (SteamClient.IsValid) SteamClient.Shutdown(); }
-                        catch (Exception ex) { LogCrash(ex); }
-                        finally
-                        {
-                            Environment.SetEnvironmentVariable("SteamAppId", null);
-                            Environment.SetEnvironmentVariable("SteamGameId", null);
-                        }
-                    });
-
-                    _connectedAppId = 0;
-                    return;
-                }
-
-                _connectedAppId = initializedAppId;
-                StartSteamCallbackPump();
-
-                Task<Result> statsTask = statsReceivedTcs!.Task;
-                Task statsTimeoutTask = Task.Delay(TimeSpan.FromSeconds(10), ct);
-                if (await Task.WhenAny(statsTask, statsTimeoutTask) != statsTask)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (_achievements.Count == 0)
-                    {
-                        await LoadAchievementsFallbackPreviewAsync(appId);
-                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
-                    }
-                    if (StatusText != null)
-                        StatusText.Text = "Steam не ответил на запрос статистики за 10 секунд. Проверьте подключение к Steam и попробуйте ещё раз.";
-                    return;
-                }
-
-                Result statsResult = await statsTask;
-                if (ct.IsCancellationRequested || generation != _connectGeneration || _lastSelectedAppId != appId)
-                    return;
-
-                if (statsResult != Result.OK)
-                {
-                    if (_achievements.Count == 0)
-                    {
-                        await LoadAchievementsFallbackPreviewAsync(appId);
-                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
-                    }
-                    if (StatusText != null)
-                        StatusText.Text = $"Steam не смог загрузить статистику: {statsResult}. Проверьте аккаунт и доступ к игре.";
-                    return;
-                }
-
-                List<Achievement> rawList = SafeReadSteamAchievements();
-                FillAchievementsList(rawList);
-                _statsReadyAppId = appId;
+                await _steamLock.WaitAsync(ct);
+                held = true;
+                if (!Current()) return;
+                if (_session != null) await EndSessionLockedAsync(_session);
+                if (!Current()) return;
+                pending = await SteamSession.StartAsync(appId, ct);
+                if (!Current()) return;
+                pending.Exited += SessionExited;
+                if (!pending.Alive) throw new IOException("Steam завершил сеанс.");
+                _session = pending;
+                _connectedAppId = _statsReadyAppId = appId;
+                FillAchievementsList(pending.Initial.Items!);
                 RefreshCurrentGameLicenseState();
                 ApplyPinnedStateForApp(appId, _achievements);
                 RebuildDisplayedAchievements();
                 RecordProgress();
                 RefreshPinnedAchievementBar();
                 _ = LoadRarityForCurrentAchievementsAsync(appId, _iconCts?.Token ?? CancellationToken.None);
+                StartGameProcessMonitor(appId);
+                pending = null;
             }
-            catch (OperationCanceledException)
-            {
-                if (generation == _connectGeneration && _lastSelectedAppId == appId && StatusText != null)
-                    StatusText.Text = "Подключение отменено.";
-            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception ex)
             {
-                LogCrash(ex); _connectedAppId = 0;
-                if (_lastSelectedAppId == appId)
-                {
-                    if (StatusText != null) StatusText.Text = $"Не удалось подключиться к Steam ({ex.Message}).";
-                    if (_achievements.Count == 0)
-                    {
-                        await LoadAchievementsFallbackPreviewAsync(appId);
-                        UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
-                    }
-                }
+                LogCrash(ex);
+                if (Current()) StatusText.Text = $"Подключение не удалось. {ex.Message}";
             }
             finally
             {
-                if (statsReceivedHandler != null)
-                    SteamUserStats.OnUserStatsReceived -= statsReceivedHandler;
-
-                if (generation == _connectGeneration)
+                try
                 {
-                    _isConnectingSteam = false;
-                    UpdateConnectionButtonsState();
+                    if (pending != null)
+                    {
+                        if (_session == pending) await EndSessionLockedAsync(pending);
+                        else await pending.DisposeAsync();
+                    }
                 }
-
-                if (lockAcquired)
+                finally
                 {
-                    _steamLock.Release();
-                    lockAcquired = false;
-                }
-
-                if (generation == _connectGeneration &&
-                    !ct.IsCancellationRequested &&
-                    !Dispatcher.HasShutdownStarted &&
-                    SteamClient.IsValid &&
-                    _connectedAppId == appId)
-                {
-                    StartGameProcessMonitor(appId);
+                    if (held) _steamLock.Release();
+                    if (!_closing && generation == _connectGeneration)
+                    {
+                        _isConnectingSteam = false;
+                        UpdateConnectionButtonsState();
+                    }
                 }
             }
         }
+
 
         private async Task LoadRarityForCurrentAchievementsAsync(uint appId, CancellationToken ct)
         {
@@ -3803,18 +3414,24 @@ private async Task OpenDiscussionsInsideAreaAsync()
             catch (Exception ex) { LogCrash(ex); }
         }
 
-        private void RefreshAchievementsFromSteam()
+        private async void RefreshAchievementsFromSteam()
         {
+            if (_session is not { } session) return;
+            await _steamLock.WaitAsync();
             try
             {
-                FillAchievementsList(SafeReadSteamAchievements());
+                if (_session != session || !IsSteamConnectedToCurrentGame()) return;
+                var response = await session.SendAsync(new());
+                if (_session != session || !IsSteamConnectedToCurrentGame() || _closing) return;
+                FillAchievementsList(response.Items!);
                 RecordProgress();
                 _ = LoadRarityForCurrentAchievementsAsync(_lastSelectedAppId, _iconCts?.Token ?? CancellationToken.None);
             }
-            catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка обновления: {ex.Message}"; }
+            catch (Exception ex) { if (session.Alive) LogCrash(ex); }
+            finally { _steamLock.Release(); }
         }
 
-        private void FillAchievementsList(List<Achievement> rawList)
+        private void FillAchievementsList(List<SteamEntry> rawList)
         {
             var items = new List<AchievementItem>();
             int unlockedCount = 0;
@@ -3835,8 +3452,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     SteamState = isUnlocked,
                     UnlockTime = isUnlocked ? ach.UnlockTime : null,
                     IsHidden = string.IsNullOrWhiteSpace(desc),
-                    IsDlcAchievement = DetectDlcAchievement(achId, desc),
-                    RawAchievement = ach
+                    IsDlcAchievement = DetectDlcAchievement(achId, desc)
                 });
             }
 
@@ -3845,7 +3461,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 StatusText.Text = _achievements.Count == 0
                     ? "У этой игры нет достижений."
-                    : $"Открыто: {unlockedCount} из {_achievements.Count} | Аккаунт: {SteamClient.Name}";
+                    : $"Открыто: {unlockedCount} из {_achievements.Count} | Аккаунт: {_session?.Initial.Name}";
             }
 
             _ = LoadAchievementIconsAsync(_lastSelectedAppId, _achievements.ToList(), _iconCts?.Token ?? CancellationToken.None);
@@ -3896,52 +3512,48 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _autoSaveTimer.Stop(); _autoSaveTimer.Start();
         }
 
-        private async Task AutoSaveAchievementsAsync(uint expectedAppId)
+        private Task AutoSaveAchievementsAsync(uint expectedAppId) => SaveChangesAsync(expectedAppId);
+
+        private async Task SaveChangesAsync(uint expectedAppId, bool reset = false, bool notify = false)
         {
-            if (!IsSteamConnectedToCurrentGame() || _lastSelectedAppId != expectedAppId) return;
+            if (_session is not { } session) return;
+            bool Current() => !_closing && _session == session && session.AppId == expectedAppId && IsSteamConnectedToCurrentGame();
             await _steamLock.WaitAsync();
             try
             {
-                if (!IsSteamConnectedToCurrentGame() || _lastSelectedAppId != expectedAppId) return;
-                var fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
-                bool anyChanged = false;
-                foreach (var item in _achievements)
-                {
-                    if (!item.HasLocalEdit || string.IsNullOrWhiteSpace(item.Id) || !fresh.TryGetValue(item.Id, out var ach)) continue;
-                    if (item.IsUnlocked && !ach.State) { ach.Trigger(); anyChanged = true; }
-                    else if (!item.IsUnlocked && ach.State) { ach.Clear(); anyChanged = true; }
-                }
-                if (anyChanged)
-                {
-                    if (!SteamUserStats.StoreStats())
-                    {
-                        StatusText.Text = "Steam не принял изменения. Повторите сохранение.";
-                        return;
-                    }
-                    await Task.Delay(300);
-                    if (!IsSteamConnectedToCurrentGame() || _lastSelectedAppId != expectedAppId) return;
-                }
-                fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
+                if (!Current()) return;
+                var before = _achievements.ToDictionary(a => a.Id, a => a.IsUnlocked);
+                var edits = _achievements.Where(a => a.HasLocalEdit).ToDictionary(a => a.Id, a => a.IsUnlocked);
+                var response = await session.SendAsync(new(Changes: edits, Reset: reset));
+                if (!Current()) return;
+                var fresh = response.Items!.ToDictionary(a => a.Identifier);
                 _isSyncingAchievements = true;
-                int unlockedCount = 0;
                 try
                 {
                     foreach (var item in _achievements)
-                        if (!string.IsNullOrWhiteSpace(item.Id) && fresh.TryGetValue(item.Id, out var ach))
-                        {
-                            item.SteamState = ach.State; item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
-                            ApplyAchievementIconForState(expectedAppId, item);
-                            if (ach.State) unlockedCount++;
-                        }
+                    {
+                        if (!fresh.TryGetValue(item.Id, out var ach)) continue;
+                        item.SteamState = ach.State;
+                        if (before[item.Id] != item.IsUnlocked) continue;
+                        item.IsUnlocked = ach.State;
+                        item.UnlockTime = ach.UnlockTime;
+                        ApplyAchievementIconForState(expectedAppId, item);
+                    }
                 }
                 finally { _isSyncingAchievements = false; }
                 RebuildDisplayedAchievements();
-                RecordProgress();
-                if (StatusText != null) StatusText.Text = $"Открыто: {unlockedCount} из {_achievements.Count} | Аккаунт: {SteamClient.Name}";
+                if (!_achievements.Any(a => a.HasLocalEdit)) RecordProgress();
+                int count = fresh.Values.Count(a => a.State);
+                StatusText.Text = $"Открыто {count} из {fresh.Count} · {session.Initial.Name}";
+                if (notify) ShowToast(reset ? $"После сброса открыто {count} из {fresh.Count}" : $"Сохранено в Steam ({count}/{fresh.Count})");
             }
-            catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка автосинхронизации: {ex.Message}"; }
+            catch (Exception ex)
+            {
+                if (Current()) { LogCrash(ex); StatusText.Text = $"Не удалось сохранить. {ex.Message}"; }
+            }
             finally { _steamLock.Release(); }
         }
+
 
         private static string GetIconCachePath(uint appId, string achId, bool isUnlocked) =>
             System.IO.Path.Combine(IconsCacheDir, $"{appId}_{Regex.Replace(achId ?? "unknown", @"[^\w\-]", "_")}_v4_{(isUnlocked ? "o" : "c")}.png");
@@ -4419,7 +4031,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     .GroupBy(i => i.Id, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
                 if (visible.Count == 0) return;
 
-                if (SteamClient.IsValid && _connectedAppId == appId)
+                if (_session is { Alive: true } && _connectedAppId == appId)
                 {
                     foreach (var chunk in visible.Chunk(8))
                     {
@@ -4468,7 +4080,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 foreach (var (item, bmp) in diskHits) item.Icon = bmp;
                 if (toLoad.Count == 0) return;
 
-                if (SteamClient.IsValid && _connectedAppId == appId && _lastSelectedAppId == appId)
+                if (_session is { Alive: true } && _connectedAppId == appId && _lastSelectedAppId == appId)
                 {
                     var visibleIds = new HashSet<string>(GetVisibleAndNearbyItems(16)
                         .Where(i => !string.IsNullOrWhiteSpace(i.Id)).Select(i => i.Id), StringComparer.OrdinalIgnoreCase);
@@ -4505,7 +4117,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private async Task<bool> TryLoadNativeSteamIconAsync(uint appId, AchievementItem item, CancellationToken ct)
         {
-            if (ct.IsCancellationRequested || !SteamClient.IsValid || _connectedAppId != appId ||
+            if (ct.IsCancellationRequested || _session is not { Alive: true } session || _connectedAppId != appId ||
                 _lastSelectedAppId != appId || string.IsNullOrWhiteSpace(item.Id) || item.Icon != null)
                 return false;
 
@@ -4513,11 +4125,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (!_inFlightIcons.TryAdd(flightKey, 0)) return false;
             try
             {
-                Steamworks.Data.Image? imageResult = await item.RawAchievement.GetIconAsync(8000);
-                if (!imageResult.HasValue) return false;
-
-                Steamworks.Data.Image image = imageResult.Value;
-                if (ct.IsCancellationRequested || _lastSelectedAppId != appId) return false;
+                var image = (await session.SendAsync(new(Icon: item.Id), ct)).Icon;
+                if (image == null || ct.IsCancellationRequested || _lastSelectedAppId != appId || _session != session) return false;
                 if (image.Data == null || image.Width == 0 || image.Height == 0) return false;
 
                 int width = checked((int)image.Width);
@@ -4558,7 +4167,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 }, DispatcherPriority.Background);
                 return true;
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
+            catch (OperationCanceledException) { return false; }
             catch (Exception ex)
             {
                 LogCrash(new IOException($"Steam не вернул иконку достижения {appId}/{item.Id}", ex));
@@ -4689,44 +4298,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (_settings.ConfirmBulkActions && MessageBox.Show($"Сбросить все достижения для «{currentGame.Name}»?", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
             _autoSaveTimer?.Stop();
-            await _steamLock.WaitAsync();
-            try
-            {
-                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
-                {
-                    if (StatusText != null) StatusText.Text = "Выбранная игра изменилась. Подключитесь к ней ещё раз.";
-                    return;
-                }
-
-                foreach (var ach in SafeReadSteamAchievements()) if (ach.State) ach.Clear();
-                bool stored = SteamUserStats.StoreStats();
-                await Task.Delay(500);
-                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
-                {
-                    if (StatusText != null) StatusText.Text = "Сессия Steam изменилась до завершения сброса.";
-                    return;
-                }
-                var fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
-                _isSyncingAchievements = true;
-                int stillUnlocked = 0;
-                try
-                {
-                    foreach (var item in _achievements)
-                        if (!string.IsNullOrWhiteSpace(item.Id) && fresh.TryGetValue(item.Id, out var ach))
-                        {
-                            item.SteamState = ach.State; item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
-                            ApplyAchievementIconForState(_lastSelectedAppId, item);
-                            if (ach.State) stillUnlocked++;
-                        }
-                }
-                finally { _isSyncingAchievements = false; }
-                RebuildDisplayedAchievements();
-                if (stored) RecordProgress();
-                if (StatusText != null)
-                    StatusText.Text = !stored ? "Не удалось сохранить изменения." : stillUnlocked == 0 ? $"Все достижения сброшены! (0 из {_achievements.Count})" : $"Осталось открыто: {stillUnlocked} из {_achievements.Count}.";
-            }
-            catch (Exception ex) { LogCrash(ex); MessageBox.Show($"Ошибка сброса: {ex.Message}"); }
-            finally { _steamLock.Release(); }
+            await SaveChangesAsync(expectedAppId, reset: true, notify: true);
         }
 
         private async void BtnSave_Click(object sender, RoutedEventArgs e)
@@ -4740,54 +4312,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             uint expectedAppId = currentGame.AppId;
             _autoSaveTimer?.Stop();
-            await _steamLock.WaitAsync();
-            try
-            {
-                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
-                {
-                    if (StatusText != null) StatusText.Text = "Выбранная игра изменилась. Подключитесь к ней ещё раз.";
-                    return;
-                }
-
-                var fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
-                foreach (var item in _achievements)
-                {
-                    if (!item.HasLocalEdit || string.IsNullOrWhiteSpace(item.Id) || !fresh.TryGetValue(item.Id, out var ach)) continue;
-                    if (item.IsUnlocked && !ach.State) ach.Trigger(); else if (!item.IsUnlocked && ach.State) ach.Clear();
-                }
-                if (!SteamUserStats.StoreStats())
-                {
-                    StatusText.Text = "Steam не принял изменения. Повторите сохранение.";
-                    ShowToast(StatusText.Text, isError: true);
-                    return;
-                }
-                await Task.Delay(300);
-                if (!IsSteamConnectedToCurrentGame() || _currentGame?.AppId != expectedAppId)
-                {
-                    if (StatusText != null) StatusText.Text = "Сессия Steam изменилась до завершения сохранения.";
-                    return;
-                }
-                fresh = SafeReadSteamAchievements().GroupBy(a => a.Identifier).ToDictionary(g => g.Key, g => g.First());
-                _isSyncingAchievements = true;
-                int unlockedCount = 0;
-                try
-                {
-                    foreach (var item in _achievements)
-                        if (!string.IsNullOrWhiteSpace(item.Id) && fresh.TryGetValue(item.Id, out var ach))
-                        {
-                            item.SteamState = ach.State; item.IsUnlocked = ach.State; item.UnlockTime = ach.State ? ach.UnlockTime : null;
-                            ApplyAchievementIconForState(_lastSelectedAppId, item);
-                            if (ach.State) unlockedCount++;
-                        }
-                }
-                finally { _isSyncingAchievements = false; }
-                RebuildDisplayedAchievements();
-                RecordProgress();
-                if (StatusText != null) StatusText.Text = $"Сохранено! Открыто: {unlockedCount} из {_achievements.Count}";
-                ShowToast($"Сохранено в Steam ({unlockedCount}/{_achievements.Count})");
-            }
-            catch (Exception ex) { LogCrash(ex); MessageBox.Show($"Ошибка сохранения: {ex.Message}"); }
-            finally { _steamLock.Release(); }
+            await SaveChangesAsync(expectedAppId, notify: true);
         }
 
         private void AchievementIcon_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -5121,7 +4646,6 @@ private async Task OpenDiscussionsInsideAreaAsync()
         {
             _closing = true;
             SaveSettings();
-            StopSteamCallbackPump();
             _presenceTimer.Stop();
             _hintTimer.Stop();
             _gameProcessMonitorTimer?.Stop();
@@ -5141,42 +4665,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _detailsCts?.Cancel(); _detailsCts?.Dispose();
             _updateCts?.Cancel(); _updateCts?.Dispose(); _updateCts = null;
 
-            if (_steamLock.Wait(0))
+            var session = _session;
+            _session = null;
+            if (session != null)
             {
-                try
-                {
-                    if (SteamClient.IsValid)
-                        SteamClient.Shutdown();
-                }
+                session.Exited -= SessionExited;
+                try { session.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
                 catch (Exception ex) { LogCrash(ex); }
-                finally
-                {
-                    Environment.SetEnvironmentVariable("SteamAppId", null);
-                    Environment.SetEnvironmentVariable("SteamGameId", null);
-                    _steamLock.Release();
-                }
-            }
-            else
-            {
-                _ = Task.Run(async () =>
-                {
-                    bool acquired = false;
-                    try
-                    {
-                        await _steamLock.WaitAsync();
-                        acquired = true;
-                        if (SteamClient.IsValid)
-                            SteamClient.Shutdown();
-                    }
-                    catch (Exception ex) { LogCrash(ex); }
-                    finally
-                    {
-                        Environment.SetEnvironmentVariable("SteamAppId", null);
-                        Environment.SetEnvironmentVariable("SteamGameId", null);
-                        if (acquired)
-                            _steamLock.Release();
-                    }
-                });
             }
 
             base.OnClosed(e);

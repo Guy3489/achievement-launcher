@@ -4,7 +4,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
-using Steamworks;
 
 namespace AchievementLauncher;
 
@@ -64,7 +63,7 @@ public partial class MainWindow
 
     private async Task ScanGamesAsync()
     {
-        if (_checking || _closing || !_settings.AutoTrack || !_isGamesLoaded) return;
+        if (_checking || _disconnecting || _closing || !_settings.AutoTrack || !_isGamesLoaded) return;
         _checking = true;
         try
         {
@@ -74,8 +73,14 @@ public partial class MainWindow
                     folders.TryAdd(Path.TrimEndingDirectorySeparator(game.InstallFolder), game.AppId);
             if (folders.Count == 0) return;
             uint preferred = _currentGame?.AppId ?? 0;
+            int epoch = _sessionEpoch;
             uint id = await Task.Run(() => RunningApp(folders, preferred));
-            if (_closing || !_settings.AutoTrack) return;
+            if (_closing || _disconnecting || epoch != _sessionEpoch || !_settings.AutoTrack) return;
+            if (_manualStopId != 0)
+            {
+                if (id == _manualStopId) _absentScans = 0;
+                else if (id == 0 && ++_absentScans >= 2) _manualStopId = 0;
+            }
             var detected = _allGames.FirstOrDefault(g => g.AppId == id);
             if (detected != _running)
             {
@@ -87,7 +92,7 @@ public partial class MainWindow
                 if (detected == null) return;
                 detected.IsRunning = true;
                 ActiveGameLabel.Text = "▶  " + detected.Name;
-                if (!_isConnectingSteam && _steamLock.CurrentCount > 0 && _autoSaveTimer?.IsEnabled != true &&
+                if (id != _manualStopId && !_isConnectingSteam && _steamLock.CurrentCount > 0 && _autoSaveTimer?.IsEnabled != true &&
                     (_connectedAppId == 0 || _connectedAppId == id) && TabAchievements.IsChecked == true &&
                     !SettingsOverlay.IsVisible && !AchievementDetailOverlay.IsVisible && !RouteOverlay.IsVisible &&
                     !UpdateOverlay.IsVisible && !SearchBox.IsKeyboardFocusWithin && !AchSearchBox.IsKeyboardFocusWithin &&
@@ -99,7 +104,10 @@ public partial class MainWindow
             try
             {
                 if (_achievements.Any(a => a.HasLocalEdit)) return;
-                var latest = SafeReadSteamAchievements();
+                var session = _session!;
+                var latest = (await session.SendAsync(new())).Items!;
+                if (_closing || _session != session || _currentGame != detected || !IsSteamConnectedToCurrentGame() ||
+                    _achievements.Any(a => a.HasLocalEdit)) return;
                 if (latest.Count == 0) return;
                 var unlocked = latest.Where(a => a.State).Select(a => a.Identifier).ToHashSet();
                 if (latest.Count != _achievements.Count || _achievements.Any(a => a.IsUnlocked != unlocked.Contains(a.Id)))
@@ -118,13 +126,14 @@ public partial class MainWindow
 
     private async void ActiveGame_Click(object sender, RoutedEventArgs e)
     {
+        _manualStopId = 0;
         _shownHint = null;
         await FollowRunningAsync();
     }
 
     private async Task FollowRunningAsync()
     {
-        if (_running == null || _isConnectingSteam || _closing || _autoSaveTimer?.IsEnabled == true || _steamLock.CurrentCount == 0) return;
+        if (_disconnecting || _running == null || _isConnectingSteam || _closing || _autoSaveTimer?.IsEnabled == true || _steamLock.CurrentCount == 0) return;
         var game = _running;
         if (_currentGame != game)
         {

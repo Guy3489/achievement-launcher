@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/ux-1.1.0]
+    branches: [main, fix/steam-session-1.1.1]
   pull_request:
     branches: [main]
 permissions:
@@ -42,7 +42,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.0 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.1 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -53,25 +53,22 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.1.0
+      - name: Verify and publish v1.1.1
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.1.0 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.1.0 · Windows x64" --notes-file - \
+          gh release create v1.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.1 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.1.0-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Следующая цель
+            AchievementLauncher-v1.1.1-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Выход из игры и трейлеры
 
-          Запустите игру из библиотеки Steam. Лаунчер определит её по окну процесса и попробует загрузить статистику. Внутри списка достижений появится подсказка с кнопкой **Гайд**. Рекомендация основана на редкости среди закрытых достижений без скрытых и распознанных DLC. Это оценка, а не точное расстояние до цели.
-
-          - Нажатие на значок игры открывает **Об игре** с характеристиками, прогрессом и обсуждениями.
-          - **Мой маршрут** сохраняет личные цели для Steam и игр, добавленных вручную.
-          - Обновлены меню, поиск, настройки и восстановление трейлера при сбоях загрузки.
-          - Автоопределение включено по умолчанию. Отключить его можно в **Настройки → Steam**.
+          - Лаунчер подключается к Steamworks через отдельный процесс. Остановка игры в Steam завершает сеанс, основное окно остаётся открытым.
+          - После ручного отключения автоопределение не подключается повторно к той же работающей игре. Если игра запросила подтверждение выхода, закройте её окно.
+          - В **Настройки → Steam** добавлен выбор источника трейлера. Доступны Авто, Steam и YouTube. Видео открывается внутри лаунчера.
 
           Для обновления используйте **AchievementLauncher-Setup-win-x64.exe** или проверку в настройках. Для переносной версии распакуйте весь ZIP в отдельную папку.
           NOTES

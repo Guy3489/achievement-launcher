@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using LauncherDownload;
 using AchievementLauncher;
 using AchievementLauncher.Services;
@@ -9,6 +10,23 @@ static void Check(bool ok, string name)
 {
     if (!ok) throw new Exception(name);
     Console.WriteLine("OK " + name);
+}
+
+if (args is ["--test-window"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+{
+    var display = new Thread(() =>
+    {
+        var app = new System.Windows.Application();
+        var window = new System.Windows.Window { Title = "Launcher test fixture", Width = 260, Height = 100 };
+        var timeout = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        timeout.Tick += (_, _) => window.Close();
+        timeout.Start();
+        app.Run(window);
+    });
+    display.SetApartmentState(ApartmentState.STA);
+    display.Start();
+    display.Join();
+    return;
 }
 
 var root = Directory.CreateTempSubdirectory("launcher-tests-");
@@ -65,6 +83,24 @@ try
 
     if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true")
     {
+        if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+        {
+            string exe = Path.Combine(AppContext.BaseDirectory, "Launcher.Tests.exe");
+            using var fixture = Process.Start(new ProcessStartInfo(exe, "--test-window") { UseShellExecute = false })!;
+            var folders = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase) {
+                [Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)] = 101,
+                [Path.Combine(root.FullName, "other")] = 202
+            };
+            try
+            {
+                Check(SpinWait.SpinUntil(() => { fixture.Refresh(); return fixture.MainWindowHandle != IntPtr.Zero; }, 12000),
+                    "fixture window opened");
+                Check(MainWindow.RunningApp(folders, 202) == 101, "detect running game in matching folder");
+                fixture.CloseMainWindow();
+                Check(fixture.WaitForExit(5000) && MainWindow.RunningApp(folders, 101) == 0, "detect game exit");
+            }
+            finally { if (!fixture.HasExited) fixture.Kill(); }
+        }
         Exception? error = null;
         var thread = new Thread(() =>
         {

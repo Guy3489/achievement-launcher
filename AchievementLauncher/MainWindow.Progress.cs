@@ -33,7 +33,7 @@ public partial class MainWindow
         _ = ScanGamesAsync();
     }
 
-    private static uint RunningApp(Dictionary<string,uint> folders, uint preferred)
+    internal static uint RunningApp(Dictionary<string,uint> folders, uint preferred)
     {
         uint result = 0;
         foreach (var process in Process.GetProcesses())
@@ -124,7 +124,7 @@ public partial class MainWindow
 
     private async Task FollowRunningAsync()
     {
-        if (_running == null || _isConnectingSteam || _closing || _autoSaveTimer?.IsEnabled == true) return;
+        if (_running == null || _isConnectingSteam || _closing || _autoSaveTimer?.IsEnabled == true || _steamLock.CurrentCount == 0) return;
         var game = _running;
         if (_currentGame != game)
         {
@@ -198,11 +198,13 @@ public partial class MainWindow
 
     internal void ShowHint(AchievementItem next, string hint)
     {
-        if (_shownHint == hint) return;
+        bool same = _shownHint == hint;
+        if (same && NextPanel.Visibility != Visibility.Visible) return;
         NextPanel.DataContext = next;
         NextTitle.Text = next.Name;
         NextReason.Text = next.RarityPercent is double rate ? $"Получили {rate:0.##}% игроков · оценка по редкости" :
             "Возможная цель · данных о редкости нет";
+        if (same) return;
         _shownHint = hint;
         NextPanel.Visibility = Visibility.Visible;
         if (!_settings.ReducedMotion) NextPanel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));

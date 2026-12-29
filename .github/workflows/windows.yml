@@ -1,4 +1,4 @@
-name: Check Steam Community public response format
+name: Check latest public Steam Community games format
 on:
   push:
     branches: [fix/steam-library-1.1.8]
@@ -8,16 +8,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Check XML structure only, no game or profile data saved
+      - name: Identify page schema without recording any profile content
         run: |
           python - <<'PY'
-          import urllib.request as req, urllib.parse as parse, xml.etree.ElementTree as ET
-          for i,path in enumerate(['profiles/76561197968575517/games/','profiles/76561197968575517/games','id/xPaw/games/', 'id/CptYakuza/games']):
+          import urllib.request as req, urllib.parse as parse, re,html
+          for i,path in enumerate(['profiles/76561197968575517/games/','id/xPaw/games/', 'id/CptYakuza/games/','id/Valve/games/']):
               try:
-                  with req.urlopen('https://steamcommunity.com/'+path+'?tab=all&xml=1',timeout=6) as result:
-                      body=result.read(12582912)
-                      print(i,result.status,result.info().get_content_type(),parse.urlparse(result.url).path.endswith('/games/'),result.url.startswith('https://steamcommunity.com/'+path+'?'))
-                      root=ET.fromstring(body)
-                      print('structure',root.tag, [item.tag for item in root][:8], root.find('games/game/appID') is not None,root.find('steamID64') is not None)
+                  with req.urlopen('https://steamcommunity.com/'+path+'?tab=all',timeout=6) as result:
+                      body=html.unescape(result.read(12582912).decode('utf-8','replace'))
+                      print(i,result.status,result.info().get_content_type(),parse.urlparse(result.url).path.split('/')[-2:][0]=='games',result.url.startswith('https://steamcommunity.com/'+path+'?'),[k for k in ['private','Private','profile_games','profile_game','gameslist','application/json','data-profile','rgGames','g_rgGames','gameList','steamid','games_list','AppList','appid','appID','React','profile_fatalerror','login/home','gamescollection'] if k in body],len(body))
+                      print('tags',list(set(re.findall(r'data-([\w-]+)=',body)))[:45])
+                      print('json',list(set(re.findall(r'"([a-zA-Z_]{1,34})"\s*:',body)))[:80])
               except Exception as e: print(i,type(e).__name__)
           PY

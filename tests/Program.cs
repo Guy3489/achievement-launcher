@@ -229,7 +229,6 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
             var library = new List<SteamGame> { demo };
             w.BindLibrary(library);
             var dispatcher = w.Dispatcher;
-            var frame = new System.Windows.Threading.DispatcherFrame();
             _ = dispatcher.InvokeAsync(async () =>
             {
                 try
@@ -241,6 +240,7 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
                     while (clock.Elapsed.TotalSeconds < 16 && (w.GameBanner.Source == null ||
                         !w.GameDescriptionText.Text.Contains("метро", StringComparison.OrdinalIgnoreCase) ||
                         w.GameDescriptionText.Text.StartsWith("Переводим"))) await Task.Delay(150);
+                    await scan.WaitAsync(TimeSpan.FromSeconds(6));
                     var ru = w.GameDescriptionText.Text;
                     w.DescriptionLanguage.SelectedIndex = 3;
                     while (clock.Elapsed.TotalSeconds < 28 && (w.GameDescriptionText.Text == ru ||
@@ -250,10 +250,15 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
                     Console.WriteLine($"Live WPF card: {w.SelectedGameTitle.Text} · {demo.AppId} · {demo.StoreType}, shelf {w.CountDemos.Text}, banner {w.GameBanner.Source != null}, ru {ru.Length}, en {en.Length}, languages {languages}, scan {scan.IsCompleted}");
                 }
                 catch (Exception ex) { Console.WriteLine("Live WPF error " + ex.Message); }
-                finally { frame.Continue = false; }
+                finally
+                {
+                    w.DescriptionLanguage.SelectedIndex = 0;
+                    w.Close();
+                    app.Shutdown();
+                }
             });
-            System.Windows.Threading.Dispatcher.PushFrame(frame);
-            w.DescriptionLanguage.SelectedIndex = 0;
+            app.Run();
+            return;
         }
         w.Close();
         app.Shutdown();

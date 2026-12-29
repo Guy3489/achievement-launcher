@@ -673,7 +673,10 @@ namespace AchievementLauncher
                 _history = File.Exists(HistoryFile) ? PrivacyStorageService.LoadProtectedJson<Dictionary<string,List<ProgressSample>>>(HistoryFile) : new();
             }
             catch (Exception ex) { LogCrash(ex); }
-            _ = Dispatcher.BeginInvoke(new Action(LoadGames), DispatcherPriority.Background);
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (!_closing && !_isGamesLoaded) LoadGames();
+            }), DispatcherPriority.Background);
         }
 
         private TimeSpan? _lastIntroFrame;

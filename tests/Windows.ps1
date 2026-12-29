@@ -173,15 +173,16 @@ Test-InPlaceUpdate $portable 'portable' $zip -ManualClose
 Copy-Item './AchievementLauncher/Player/YouTube.html' (Join-Path $portable 'Player/YouTube.html') -Force
 $orphan = "$dataRoot\updates\$([guid]::NewGuid().ToString('N'))"
 $staleDownload = "$env:TEMP\AL-$([guid]::NewGuid().ToString('N'))"
+$firstDownload = Join-Path $env:TEMP 'AchievementLauncherUpdates'
 $other = "$dataRoot\updates\personal"
 $recent = "$dataRoot\updates\$([guid]::NewGuid().ToString('N'))"
 $browser = "$dataRoot\webview2\EBWebView\Default"
 $outside = "$testRoot\Outside"
-foreach ($folder in $orphan,$staleDownload,$other,$recent,"$dataRoot\cache\details","$browser\Cache\Cache_Data",$outside) {
+foreach ($folder in $orphan,$staleDownload,$firstDownload,$other,$recent,"$dataRoot\cache\details","$browser\Cache\Cache_Data",$outside) {
     New-Item $folder -ItemType Directory -Force | Out-Null
 }
 New-Item -ItemType Junction -Path "$browser\GPUCache" -Target $outside | Out-Null
-$staleFiles = @("$orphan\update.zip.part","$orphan\error.txt","$staleDownload\AchievementLauncher-Setup-win-x64.exe",
+$staleFiles = @("$firstDownload\AchievementLauncher-Setup-1.0.4-x64.exe","$orphan\update.zip.part","$orphan\error.txt","$staleDownload\AchievementLauncher-Setup-win-x64.exe",
     "$dataRoot\installer-launch.log","$dataRoot\cache\details\details_385734.json","$browser\Cache\Cache_Data\old")
 foreach ($file in $staleFiles) {
     [IO.File]::WriteAllText($file,'stale')
@@ -228,6 +229,29 @@ if ($LASTEXITCODE) { throw 'Legacy fixture setup compilation failed' }
 Invoke-SetupCheck (Join-Path $fixture 'legacy-test.exe') ''
 if (!(Test-Path "HKLM:\$reg") -or !(Test-Path "$legacy\AchievementLauncher.exe")) { throw 'Legacy fixture not installed' }
 Set-Content "$legacy\unrelated-user-note.txt" 'preserve'
+# Reproduce the original GUID-based per-user install in its directory with a space.
+$firstDir = Join-Path $env:LOCALAPPDATA 'Programs\Achievement Launcher'
+$firstReg = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8F6E3C2A-7B41-4E9D-A12C-55B9E104D831}_is1'
+if ((Test-Path $firstDir) -or (Test-Path $firstReg)) { throw 'Expected no prior GUID-based install' }
+@'
+[Setup]
+AppId={{8F6E3C2A-7B41-4E9D-A12C-55B9E104D831}
+AppName=Achievement Launcher
+AppPublisher=Guy3489
+AppVersion=1.0.1
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=lowest
+DefaultDirName={autopf}\Achievement Launcher
+OutputBaseFilename=first-test
+[Files]
+Source: "AchievementLauncher-Update.exe"; DestDir: "{app}"; DestName: "AchievementLauncher.exe"
+[Icons]
+Name: "{autodesktop}\Achievement Launcher"; Filename: "{app}\AchievementLauncher.exe"
+'@ | Set-Content (Join-Path $fixture 'first.iss')
+& $compiler /Q "/O$fixture" (Join-Path $fixture 'first.iss')
+if ($LASTEXITCODE) { throw 'First fixture setup compilation failed' }
+Invoke-SetupCheck (Join-Path $fixture 'first-test.exe') ''
+if (!(Test-Path $firstReg) -or !(Test-Path "$firstDir\AchievementLauncher.exe")) { throw 'First fixture not installed' }
 # Run the actual new installer directly, without any silent flags or test-driver clicks.
 $installLog = Join-Path $testRoot 'install.log'
 $direct = Start-Process $setup.Path -ArgumentList "/LOG=`"$installLog`"" -PassThru
@@ -247,6 +271,11 @@ if ((Get-Content "$legacy\unrelated-user-note.txt") -ne 'preserve') { throw 'Unr
 Remove-Item "$legacy\unrelated-user-note.txt"
 $running = @(Get-Process AchievementLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$installed\AchievementLauncher.exe" })
 if ($running.Count -ne 1 -or !$running[0].CloseMainWindow() -or !$running[0].WaitForExit(15000)) { throw 'New per-user app did not start or shut down correctly' }
+if ((Test-Path $firstReg) -or (Test-Path "$firstDir\AchievementLauncher.exe")) { throw 'First installation still present' }
+$link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Achievement Launcher.lnk'
+if ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne "$installed\AchievementLauncher.exe") { throw 'Shortcut missing after upgrade' }
+Test-PreservedSettings
+Write-Host 'First per-user GUID legacy cleanup and new desktop shortcut OK'
 Write-Host 'Per-user automatic install and verified legacy cleanup OK'
 Test-LauncherIcon (Join-Path $installed 'AchievementLauncher.exe')
 Test-LauncherWindow $installed

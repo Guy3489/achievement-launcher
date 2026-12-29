@@ -12,6 +12,11 @@ internal static class UpgradeCleanup
     private static readonly string[] Packages = [Setup, Setup + ".part", "update.zip", "update.zip.part",
         GitHubUpdateService.Helper, "error.txt"];
 
+    // The 1.0.0–1.0.6 installer names included the version number.
+    private static readonly string[] OldInstallers = Enumerable.Range(0, 7)
+        .Select(n => $"AchievementLauncher-Setup-1.0.{n}-x64.exe")
+        .Append(Setup).SelectMany(name => new[] { name, name + ".part" }).ToArray();
+
     private static bool Plain(string path) => (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0;
     internal static bool Folder(string path) => Directory.Exists(path) && Plain(path);
     private static void Try(Action action)
@@ -57,10 +62,8 @@ internal static class UpgradeCleanup
             Try(() =>
             {
                 if (!Folder(dir)) return;
-                // Don't remove unrelated, similarly named empty temp directories.
-                if (temporary && !File.Exists(Path.Combine(dir, Setup)) && !File.Exists(Path.Combine(dir, Setup + ".part")))
-                    return;
-                var names = temporary ? new[] { Setup, Setup + ".part" } : Packages;
+                var names = !temporary ? Packages : name == "AchievementLauncherUpdates"
+                    ? OldInstallers : new[] { Setup, Setup + ".part" };
                 bool found = false;
                 foreach (string file in names)
                 {
@@ -69,7 +72,7 @@ internal static class UpgradeCleanup
                     found = true;
                     if (File.GetLastWriteTimeUtc(path) >= before) return;
                 }
-                if (!found && Directory.GetLastWriteTimeUtc(dir) >= before) return;
+                if (!found && (temporary || Directory.GetLastWriteTimeUtc(dir) >= before)) return;
                 foreach (var file in names) Delete(Path.Combine(dir, file), before);
                 Directory.Delete(dir, false);
             });

@@ -8,6 +8,7 @@ namespace AchievementLauncher;
 internal static class LegacyInstall
 {
     private const string Key = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Achievement Launcher_is1";
+    private const string FirstKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{8F6E3C2A-7B41-4E9D-A12C-55B9E104D831}_is1";
     private const string Exe = "AchievementLauncher.exe";
 
     internal static string? Match(string root, string? location, string? publisher, string? command)
@@ -32,15 +33,24 @@ internal static class LegacyInstall
         if (!string.Equals(Environment.ProcessPath, Path.Combine(current, Exe), StringComparison.OrdinalIgnoreCase) ||
             !IsPlainFile(Path.Combine(current, "AchievementLauncher.dll")) ||
             Services.GitHubUpdateService.IsPortable(current)) return null;
-        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-        using var old = machine.OpenSubKey(Key);
+        // The first per-user releases used a GUID and a space in the installation path.
+        var firstRoot = Path.Combine(Path.GetDirectoryName(current)!, "Achievement Launcher");
+        var first = await RemovePreviousAsync(firstRoot, true, false, ct);
+        var machineRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AchievementLauncher");
+        var machine = await RemovePreviousAsync(machineRoot, false, redirected, ct);
+        return machine ?? first;
+    }
+
+    private static async Task<string?> RemovePreviousAsync(string root, bool perUser, bool redirected, CancellationToken ct)
+    {
+        using var hive = RegistryKey.OpenBaseKey(perUser ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var old = hive.OpenSubKey(perUser ? FirstKey : Key);
         if (old == null) return null;
-        var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "AchievementLauncher");
         string? file = Match(root, old.GetValue("InstallLocation") as string ?? old.GetValue("Inno Setup: App Path") as string,
             old.GetValue("Publisher") as string, old.GetValue("UninstallString") as string);
         string launcher = Path.Combine(root, Exe);
         if (file == null || !IsPlainFile(file) || !IsPlainFile(Path.ChangeExtension(file, ".dat")) ||
-            !IsPlainFile(launcher) || !IsPlainFile(Path.Combine(root, "AchievementLauncher.dll")) ||
+            !IsPlainFile(launcher) || (!perUser && !IsPlainFile(Path.Combine(root, "AchievementLauncher.dll"))) ||
             (File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) return null;
         var version = FileVersionInfo.GetVersionInfo(launcher);
         if (!Version.TryParse(version.FileVersion, out var previous) || previous >= typeof(App).Assembly.GetName().Version)
@@ -62,15 +72,25 @@ internal static class LegacyInstall
             }
         }
         ct.ThrowIfCancellationRequested();
-        // Windows handles elevation for the registered machine-wide uninstaller.
+        // Both per-user installers use the same desktop link. Keep the newly installed one.
+        string desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            "Achievement Launcher.lnk");
+        byte[]? shortcut = perUser && IsPlainFile(desktop) && new FileInfo(desktop).Length < 65536
+            ? File.ReadAllBytes(desktop) : null;
+        // Never request elevation for an uninstaller from the user profile.
         using var uninstall = Process.Start(new ProcessStartInfo(file) {
-            WorkingDirectory = root, UseShellExecute = true, Verb = "runas",
+            WorkingDirectory = root, UseShellExecute = !perUser, Verb = perUser ? "" : "runas",
             Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART"
         });
         if (uninstall == null) return "Не удалось запустить удаление старой версии.";
         await uninstall.WaitForExitAsync(ct);
+        if (shortcut != null && !File.Exists(desktop))
+        {
+            using var output = File.Open(desktop, FileMode.CreateNew, FileAccess.Write);
+            output.Write(shortcut);
+        }
         return uninstall.ExitCode == 0 && !File.Exists(launcher)
             ? "Старая версия удалена. Настройки сохранены."
-            : "Новая версия установлена. Старая копия осталась в Program Files.";
+            : "Новая версия установлена. Не удалось полностью удалить старую копию.";
     }
 }

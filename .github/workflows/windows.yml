@@ -22,15 +22,12 @@ jobs:
                   print('Error',str(e)[:80])
                   return ''
           root='https://steamcommunity.com/'
-          def sample(page,keys,n=145):
-              for m in keys:
-                  j=page.find(m)
-                  if j>0: print('Structure',re.sub(r'\s+',' ',page[j-38:j+n]))
-          page=get(root+'sharedfiles/filedetails/?id=2953120535&l=english')
-          sample(page,['guideSubSection','subSectionTitle','subSectionDesc','workshopItemTitle','workshopItemDescription','apphub_HeaderTop','/app/620','/games/','guideTopDescription','id="Section','guideSection','data-appid','guideTopHeader'])
-          page=get(root+'stats/620/achievements/?l=english')
-          sample(page,['Pit Boss','achieveTxt','achieveRow','achievementsData','achievement_name','achieveIcon','achievePercent','achievementIcon','achievement_row','achievementName'],250)
-          page=get(root+'workshop/browse/?appid=620&section=guides&searchtext=Pit%20Boss&browsesort=textsearch&l=english')
-          sample(page,['workshopItemTitle','workshopItemCollection','sharedfiles/filedetails','Pit Boss','workshopItemDescription','data-appid="620"'],330)
-          page=get(root+'app/620/guides/?browsefilter=toprated&requiredtags%5B%5D=Achievements&l=english')
-          sample(page,['workshopItemTitle','workshopItemCollection ugc','guides_home_view_all_link','workshopItemDescription','data-appid="620"'],310)
+          for url in ['app/620/guides/?browsefilter=trend&searchText=Pit%20Boss&l=english','workshop/browse/?appid=620&section=guides&searchtext=Pit%20Boss&browsesort=textsearch&l=english','stats/620/achievements/?l=russian']:
+              page=get(root+url)
+              print('Guide title stats',len(re.findall('workshopItemTitle',page)),page.count('COMPLIANT'),len(re.findall('sharedfiles/filedetails',page)))
+              print('Guide matches',len(re.findall('pit boss',page,re.I)))
+              m=re.search(r'<a [^>]+sharedfiles/filedetails/\?id=\d+[^>]*>[\s\S]{1,950}',page)
+              if m: print('Structure',re.sub(r'\s+',' ',m.group(0))[:700])
+              j=page.find('ACH.COMPLIANT')
+              if j>0: print('Structure',page[j-59:j+136])
+              print('Structure',list(dict.fromkeys(re.findall(r'(?:workshopItemTitle">\s*|alt=")([^"<]{5,90})',page)))[:5])

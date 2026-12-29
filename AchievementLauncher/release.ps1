@@ -31,7 +31,17 @@ New-Item -ItemType Directory -Force -Path $publish, $dist | Out-Null
 try {
     dotnet publish $project -c Release -r win-x64 --self-contained true -o $publish -p:DebugType=None -p:DebugSymbols=false -p:PublishTrimmed=false -p:SatelliteResourceLanguages=ru
     if ($LASTEXITCODE) { throw 'dotnet publish failed' }
-    dotnet build (Join-Path $root 'Updater/Updater.csproj') -c Release "-p:Version=$version" -o (Join-Path $build 'updater')
+    foreach ($binary in 'AchievementLauncher.exe','AchievementLauncher.dll') {
+        Set-LauncherSignature (Join-Path $publish $binary)
+    }
+    # Bind portable removal to this build, not a writable list alongside the executable.
+    $inventory = Join-Path $build 'portable-files.txt'
+    $entries = foreach ($file in Get-ChildItem -LiteralPath $publish -Recurse -File) {
+        $name = [IO.Path]::GetRelativePath($publish, $file.FullName)
+        "$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)  $name"
+    }
+    [IO.File]::WriteAllLines($inventory, [string[]]$entries)
+    dotnet build (Join-Path $root 'Updater/Updater.csproj') -c Release "-p:Version=$version" "-p:PortableInventory=$inventory" -o (Join-Path $build 'updater')
     if ($LASTEXITCODE) { throw 'Updater build failed' }
     Copy-Item (Join-Path $build 'updater/AchievementLauncher-Update.exe') -Destination $publish
     foreach ($file in @('AchievementLauncher-Update.exe','AchievementLauncher.exe','AchievementLauncher.dll','AchievementLauncher.runtimeconfig.json',
@@ -44,9 +54,7 @@ try {
     $actual = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $publish 'AchievementLauncher.exe')).FileVersion
     if ([version]$actual -ne [version]"$version.0") { throw "Version mismatch: $actual vs $version" }
 
-    foreach ($binary in 'AchievementLauncher.exe','AchievementLauncher.dll','AchievementLauncher-Update.exe') {
-        Set-LauncherSignature (Join-Path $publish $binary)
-    }
+    Set-LauncherSignature (Join-Path $publish 'AchievementLauncher-Update.exe')
     & $Compiler /Qp "/DPublishDir=$publish" "/O$build" (Join-Path $root 'installer.iss')
     if ($LASTEXITCODE) { throw 'Inno Setup failed' }
     $downloader = 'AchievementLauncher-Download.exe'

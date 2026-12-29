@@ -1,6 +1,7 @@
 ﻿<Window x:Class="AchievementLauncher.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:AchievementLauncher"
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Icon="/AchievementLauncher;component/Assets/AchievementLauncher.ico" Title="Achievement Launcher" Height="720" Width="1140"
         MinHeight="560" MinWidth="900"
@@ -670,12 +671,52 @@
                     <Button x:Name="ClearGames" Content="×" Style="{StaticResource CloseIconButton}" Visibility="Collapsed"
                             HorizontalAlignment="Right" ToolTip="Очистить поиск" Click="ClearGames_Click"/>
                 </Grid>
-                <UniformGrid DockPanel.Dock="Top" Columns="2" Margin="0,0,4,9">
-                    <Button x:Name="BtnFilterInstalled" Style="{StaticResource LibraryFilter}" Content="Установлены" Click="BtnFilterInstalled_Click"/>
-                    <Button x:Name="BtnFilterAll" Style="{StaticResource LibraryFilter}" Content="Все игры" Click="BtnFilterAll_Click"/>
-                    <Button x:Name="BtnFilterShared" Style="{StaticResource LibraryFilter}" Content="Чужие" ToolTip="Игры из библиотек других аккаунтов" Click="BtnFilterShared_Click"/>
-                    <Button x:Name="BtnFilterDemos" Style="{StaticResource LibraryFilter}" Content="Демо" Click="BtnFilterDemos_Click"/>
-                </UniformGrid>
+                <Grid DockPanel.Dock="Top" Margin="0,0,4,1">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+                    <Button x:Name="BtnFilterAll" Style="{StaticResource LibraryFilter}" Tag="active" Click="ShowAllGames_Click"
+                            ToolTip="Показать все игры и очистить поиск" AutomationProperties.Name="Все игры">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Все"/>
+                            <TextBlock x:Name="AllLibraryCount" Foreground="{DynamicResource TextSecondary}" Margin="7,0,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="SortLibrary" Grid.Column="1" Style="{StaticResource LibraryFilter}" Click="SortLibrary_Click"
+                            ToolTip="Изменить порядок по названию в каждом разделе" AutomationProperties.Name="Сортировка по названию">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE8CB;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Сортировка"/>
+                            <TextBlock x:Name="SortDirection" Text="А–Я" Margin="7,0,0,0" Foreground="{DynamicResource TextSecondary}"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <Grid DockPanel.Dock="Top" Margin="0,0,4,9">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="112*"/>
+                        <ColumnDefinition Width="62*"/>
+                        <ColumnDefinition Width="92*"/>
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="FilterInstalled" Grid.Column="0" Style="{StaticResource LibraryFilter}" Height="46"
+                            Click="LibrarySection_Click" AutomationProperties.Name="Установленные" ToolTip="Установленные игры Steam без демоверсий">
+                        <StackPanel>
+                            <TextBlock Text="Установленные" FontSize="11.5" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="CountInstalled" Text="0" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="FilterDemos" Grid.Column="1" Style="{StaticResource LibraryFilter}" Height="46"
+                            Click="LibrarySection_Click" AutomationProperties.Name="Демо" ToolTip="Демоверсии игр">
+                        <StackPanel>
+                            <TextBlock Text="Демо" FontSize="11.5" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="CountDemos" Text="0" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="FilterOther" Grid.Column="2" Style="{StaticResource LibraryFilter}" Height="46"
+                            Click="LibrarySection_Click" AutomationProperties.Name="Сторонние" ToolTip="Другие аккаунты Steam и игры, добавленные в «Мой маршрут»">
+                        <StackPanel>
+                            <TextBlock Text="Сторонние" FontSize="11.5" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="CountOther" Text="0" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
                 <StackPanel DockPanel.Dock="Bottom" Margin="2,6,6,0">
                     <Button x:Name="ActiveGameButton" Visibility="Collapsed" Style="{StaticResource ConnectAction}" Margin="0,0,0,6" Click="ActiveGame_Click" ToolTip="Перейти к запущенной игре"><TextBlock x:Name="ActiveGameLabel" MaxWidth="215" TextTrimming="CharacterEllipsis"/></Button>
                     <TextBlock x:Name="LibraryStatusText" Text="Поиск игр Steam…" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
@@ -704,8 +745,24 @@
                              Background="Transparent" BorderThickness="0" Padding="0,0,0,4"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              SelectionChanged="GamesList_SelectionChanged">
-						<ListBox.ItemTemplate>
-							<DataTemplate>
+						<ListBox.Resources>
+                            <DataTemplate DataType="{x:Type local:GamePlan}">
+                                <Button Click="LibraryPlan_Click" ToolTip="Открыть цели в «Мой маршрут»" Cursor="Hand" HorizontalContentAlignment="Stretch">
+                                    <Button.Template><ControlTemplate TargetType="Button">
+                                        <Border Background="Transparent">
+                                            <DockPanel>
+                                                <TextBlock Text="&#xE7FC;" FontFamily="Segoe MDL2 Assets" FontSize="18" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource TextSecondary}" Margin="9,0,18,0"/>
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Text="{Binding Platform}" FontSize="11" Foreground="{DynamicResource TextSecondary}"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </ControlTemplate></Button.Template>
+                                </Button>
+                            </DataTemplate>
+							<DataTemplate DataType="{x:Type local:SteamGame}">
 								<DockPanel LastChildFill="True">
 									<Border DockPanel.Dock="Right"
                                             Background="#332611" BorderBrush="#D99B26" BorderThickness="1"
@@ -721,7 +778,7 @@
 												</Style.Triggers>
 											</Style>
 										</Border.Style>
-                                <TextBlock Text="ЧУЖАЯ" FontSize="9" FontWeight="Bold" Foreground="#FFD166" ToolTip="Библиотека другого аккаунта"/>
+                                <TextBlock Text="ОБЩАЯ" FontSize="9" FontWeight="Bold" Foreground="#FFD166" ToolTip="Библиотека другого аккаунта"/>
 									</Border>
                                 <Button DockPanel.Dock="Left" Background="{DynamicResource BgSelected}" Width="36" Height="36" Margin="0,0,9,0"
                                         ToolTip="Характеристики и обсуждения" Cursor="Hand" Click="GameInfo_Click" AutomationProperties.Name="{Binding Name}">
@@ -739,14 +796,14 @@
 										<StackPanel Orientation="Horizontal" Margin="0,2,0,0">
 											<TextBlock Text="{Binding AppId, StringFormat='AppID: {0}'}"
                                                        FontSize="11" Foreground="{DynamicResource TextSecondary}"
-                                                       Visibility="{Binding Tag, ElementName=GamesList, Converter={StaticResource BoolToVisConverter}, FallbackValue=Visible}"/>
+                                                       Visibility="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolToVisConverter}, FallbackValue=Visible}"/>
 											<TextBlock Text="{Binding LibraryStatusText}" FontSize="10.5"
                                                        Foreground="{DynamicResource TextSecondary}" Margin="7,0,0,0"/>
 										</StackPanel>
 									</StackPanel>
 								</DockPanel>
 							</DataTemplate>
-						</ListBox.ItemTemplate>
+						</ListBox.Resources>
 					</ListBox>
                     <StackPanel x:Name="LibraryEmpty" VerticalAlignment="Center" Visibility="Collapsed">
                         <TextBlock x:Name="LibraryEmptyText" Text="Здесь пока нет игр" TextAlignment="Center" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,8"/>
@@ -1548,6 +1605,18 @@
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="Сбросить настройки лаунчера" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="Вернуть исходные значения. Достижения и маршруты сохранятся." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,6,0,8"
+                                    BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <Button x:Name="RemoveApplication" DockPanel.Dock="Right" Content="Удалить приложение и данные"
+                                            Style="{StaticResource AchievementReset}" Height="34" Padding="12,0" Click="RemoveApplication_Click"/>
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Полное удаление" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Удалить лаунчер, настройки, маршруты, историю и кэш. Игры и достижения Steam сохранятся."
+                                                   Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>

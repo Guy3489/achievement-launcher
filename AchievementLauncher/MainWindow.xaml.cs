@@ -514,9 +514,8 @@ namespace AchievementLauncher
         private bool _isConnectingSteam;
         private AchievementFilterMode _achFilter = AchievementFilterMode.All;
         private string _achSortMode = "Default";
-        private bool _showOnlyInstalled = true;
-        private bool _showOnlyShared;
-        private bool _showOnlyDemos;
+        private Shelf _shelf = Shelf.All;
+        private bool _descending;
         private CancellationTokenSource? _gameTypeScanCts;
         private bool _isSidebarOpen = true;
         private bool _isGamesLoaded;
@@ -1545,7 +1544,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     if (session.Initial.Shared)
                     {
                         _currentGame.IsFromOtherAccount = true;
-                        UpdateFilterCounters(_allGames);
+                        RefreshGamesListPreservingView();
                         _currentGameHasLicense = true;
                         ApplyLicenseToGame(_currentGame, new LicenseCheckResult(true, "Доступ через семейную библиотеку Steam"));
                         _licenseCache[appId] = new LicenseCheckResult(true, "Доступ через семейную библиотеку Steam");
@@ -2057,7 +2056,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (ThemeHintText != null)
                 ThemeHintText.Text = isAuto ? $"По сезону: сейчас {palette.Label.ToLowerInvariant()}" : $"Активна тема: {palette.Label}";
             ApplySeasonEffect(palette.EffectKind);
-            if (_isGamesLoaded) ApplyFilterButtonColors();
+
         }
 
         private int NormalizeFps(int fps) => fps switch { <= 30 => 30, <= 60 => 60, _ => 120 };
@@ -2159,20 +2158,6 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (p.X < -24) p.X = width + 16; else if (p.X > width + 24) p.X = -16;
                 Canvas.SetLeft(p.Visual, p.X); Canvas.SetTop(p.Visual, p.Y);
             }
-        }
-
-        private void ApplyFilterButtonColors()
-        {
-            if (BtnFilterInstalled == null || BtnFilterAll == null || BtnFilterShared == null || BtnFilterDemos == null) return;
-            SetFilterButtonVisual(BtnFilterInstalled, _showOnlyInstalled && !_showOnlyShared && !_showOnlyDemos);
-            SetFilterButtonVisual(BtnFilterAll, !_showOnlyInstalled && !_showOnlyShared && !_showOnlyDemos);
-            SetFilterButtonVisual(BtnFilterShared, _showOnlyShared);
-            SetFilterButtonVisual(BtnFilterDemos, _showOnlyDemos);
-        }
-
-        private static void SetFilterButtonVisual(Button button, bool selected)
-        {
-            button.Tag = selected ? "active" : "";
         }
 
         private void SelectComboItemByTag(ComboBox? comboBox, string? tag, int fallbackIndex = 0)
@@ -2278,7 +2263,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
         }
 
         private void ClearGames_Click(object sender, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
-        private void ShowAllGames_Click(object sender, RoutedEventArgs e) { SearchBox.Clear(); BtnFilterAll_Click(sender,e); }
+        private void ShowAllGames_Click(object sender, RoutedEventArgs e)
+        {
+            _shelf = Shelf.All;
+            if (SearchBox.Text.Length != 0) SearchBox.Clear();
+            else ApplyGamesFilter();
+            FindVisualChild<ScrollViewer>(GamesList)?.ScrollToTop();
+        }
         private void ClearAchievementSearch_Click(object sender, RoutedEventArgs e) { AchSearchBox.Clear(); AchSearchBox.Focus(); }
 
         private void UpdateSearchPlaceholderVisibility()
@@ -2409,8 +2400,43 @@ private async Task OpenDiscussionsInsideAreaAsync()
             SaveSettings();
         }
 
+        private bool _removing;
+        private async void RemoveApplication_Click(object sender, RoutedEventArgs e)
+        {
+            if (_removing || _closing) return;
+            if (_isDownloadingUpdate || _preparingUpdate || _isConnectingSteam || _disconnecting ||
+                _steamLock.CurrentCount == 0 || _autoSaveTimer?.IsEnabled == true || _achievements.Any(a => a.HasLocalEdit))
+            {
+                ShowToast("Сначала завершите обновление или сохраните изменения Steam.", true);
+                return;
+            }
+            if (System.Windows.MessageBox.Show(this,
+                "Удалить эту копию Achievement Launcher и все её локальные данные?\n\n" +
+                "Настройки, маршруты, история, кэш и данные плеера будут удалены без возможности восстановления. " +
+                "Другие копии лаунчера в этом профиле тоже используют эти данные.\n\n" +
+                "Игры, сохранения и достижения Steam останутся. Продолжить?",
+                "Удалить приложение и данные", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+                != MessageBoxResult.Yes) return;
+            _removing = true;
+            _updateCts?.Cancel();
+            IsEnabled = false;
+            try
+            {
+                await ApplicationRemoval.PrepareAsync(_startupCts.Token);
+                Application.Current.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                if (_closing) return;
+                _removing = false;
+                IsEnabled = true;
+                LogCrash(ex);
+                ShowToast("Не удалось начать удаление. " + ex.Message, true);
+            }
+        }
+
         private readonly CancellationTokenSource _startupCts = new();
-        private bool CanAutoUpdate() => !_closing && _settings.AutomaticUpdates && _running == null &&
+        private bool CanAutoUpdate() => !_removing && !_closing && _settings.AutomaticUpdates && _running == null &&
             !_isConnectingSteam && !_disconnecting && _session == null && _steamLock.CurrentCount > 0 &&
             _autoSaveTimer?.IsEnabled != true && !_achievements.Any(a => a.HasLocalEdit) &&
             !RouteOverlay.IsVisible && !AchievementDetailOverlay.IsVisible && !SettingsOverlay.IsVisible;
@@ -2721,9 +2747,14 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private string BuildLibrarySummaryText()
         {
             int found = _allGames.Count;
-            int installed = _allGames.Count(g => g.IsInstalled && !g.IsDemo);
-            int demos = _allGames.Count(g => g.IsDemo);
-            return $"Найдено: {found}\nУстановлено: {installed} · Демо: {demos}";
+            return $"В библиотеке Steam · {found}";
+        }
+
+        internal void BindLibrary(List<SteamGame> games)
+        {
+            _allGames = games;
+            _isGamesLoaded = true;
+            ApplyGamesFilter();
         }
 
         private async void LoadGames()
@@ -2736,10 +2767,9 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 rawGames = await Task.Run(() => NormalizeGamesList(SteamGameLoader.LoadAllLibraryGames()));
                 if (_closing) return;
-                _allGames = rawGames;
-                _isGamesLoaded = true;
+                ReadPlans();
                 _lastAccount = SteamGameLoader.GetActiveSteamId64();
-                ApplyGamesFilter();
+                BindLibrary(rawGames);
                 if (LibraryStatusText != null)
                     LibraryStatusText.Text = _allGames.Count > 0
                         ? BuildLibrarySummaryText()
@@ -2832,42 +2862,40 @@ private async Task OpenDiscussionsInsideAreaAsync()
         }
 
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) { UpdateSearchPlaceholderVisibility(); ApplyGamesFilter(); }
-        private void BtnFilterInstalled_Click(object sender, RoutedEventArgs e) { _showOnlyInstalled = true; _showOnlyShared = false; _showOnlyDemos = false; ApplyFilterButtonColors(); ApplyGamesFilter(); }
-        private void BtnFilterAll_Click(object sender, RoutedEventArgs e) { _showOnlyInstalled = false; _showOnlyShared = false; _showOnlyDemos = false; ApplyFilterButtonColors(); ApplyGamesFilter(); }
-        private void BtnFilterShared_Click(object sender, RoutedEventArgs e) { _showOnlyInstalled = false; _showOnlyShared = true; _showOnlyDemos = false; ApplyFilterButtonColors(); ApplyGamesFilter(); }
-        private void BtnFilterDemos_Click(object sender, RoutedEventArgs e) { _showOnlyInstalled = false; _showOnlyShared = false; _showOnlyDemos = true; ApplyFilterButtonColors(); ApplyGamesFilter(); }
-
-        private void UpdateFilterCounters(IReadOnlyList<SteamGame> snapshot)
+        private void LibrarySection_Click(object sender, RoutedEventArgs e)
         {
-            if (!_isGamesLoaded || BtnFilterInstalled == null || BtnFilterAll == null || BtnFilterShared == null || BtnFilterDemos == null) return;
-            var regularGames = snapshot.Where(g => !g.IsDemo).ToList();
-            BtnFilterInstalled.Content = $"Установлены {regularGames.Count(g => g.IsInstalled)}";
-            BtnFilterAll.Content = $"Все {snapshot.Count}";
-            BtnFilterShared.Content = $"Чужие {regularGames.Count(g => g.IsFromOtherAccount)}";
-            BtnFilterDemos.Content = $"Демо {snapshot.Count(g => g.IsDemo)}";
+            _shelf = sender == FilterInstalled ? Shelf.Installed :
+                sender == FilterDemos ? Shelf.Demos : Shelf.Other;
+            ApplyGamesFilter();
+            FindVisualChild<ScrollViewer>(GamesList)?.ScrollToTop();
+        }
+
+        private void SortLibrary_Click(object sender, RoutedEventArgs e)
+        {
+            _descending = !_descending;
+            SortDirection.Text = _descending ? "Я–А" : "А–Я";
+            ApplyGamesFilter();
+            FindVisualChild<ScrollViewer>(GamesList)?.ScrollToTop();
         }
 
         private void ApplyGamesFilter()
         {
-            if (GamesList == null || SearchBox == null) return;
-            var snapshot = _allGames;
-            UpdateFilterCounters(snapshot);
-            ApplyFilterButtonColors();
-            string query = SearchBox.Text.Trim().ToLowerInvariant();
-            IEnumerable<SteamGame> filtered = _showOnlyDemos
-                ? snapshot.Where(g => g.IsDemo)
-                : _showOnlyShared
-                    ? snapshot.Where(g => !g.IsDemo && g.IsFromOtherAccount)
-                    : _showOnlyInstalled
-                        ? snapshot.Where(g => !g.IsDemo && g.IsInstalled)
-                        : snapshot;
-            if (!string.IsNullOrEmpty(query))
-                filtered = filtered.Where(g => (g.Name ?? string.Empty).ToLowerInvariant().Contains(query) || g.AppId.ToString().Contains(query));
-
-            var list = filtered.ToList();
-            LibraryEmpty.Visibility = _isGamesLoaded && list.Count == 0 && snapshot.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            LibraryEmptyText.Text = query.Length > 0 ? "Игр по запросу нет" : "В этой категории пока нет игр";
-            if (GamesList.ItemsSource is not List<SteamGame> current || !current.SequenceEqual(list))
+            if (GamesList == null || SearchBox == null || FilterOther == null) return;
+            BtnFilterAll.Tag = _shelf == Shelf.All ? "active" : "";
+            FilterInstalled.Tag = _shelf == Shelf.Installed ? "active" : "";
+            FilterDemos.Tag = _shelf == Shelf.Demos ? "active" : "";
+            FilterOther.Tag = _shelf == Shelf.Other ? "active" : "";
+            if (!_isGamesLoaded) return;
+            string query = SearchBox.Text.Trim();
+            var list = LibrarySections.Build(_allGames, _plans ?? [], _shelf, query, _descending);
+            int total = _allGames.Count + (_plans?.Count(p => p.AppId == 0) ?? 0);
+            AllLibraryCount.Text = total.ToString();
+            CountInstalled.Text = _allGames.Count(g => LibrarySections.Includes(g, Shelf.Installed)).ToString();
+            CountDemos.Text = _allGames.Count(g => LibrarySections.Includes(g, Shelf.Demos)).ToString();
+            CountOther.Text = (_allGames.Count(g => LibrarySections.Includes(g, Shelf.Other)) + total - _allGames.Count).ToString();
+            LibraryEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            LibraryEmptyText.Text = query.Length > 0 ? "Игр по запросу нет" : "В этом разделе пока нет игр";
+            if (GamesList.ItemsSource is not List<object> current || !current.SequenceEqual(list))
             {
                 GamesList.ItemsSource = list;
                 if (_currentGame != null && list.Contains(_currentGame))
@@ -2876,7 +2904,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             if (!_restoredLastGame && _currentGame == null && _settings.RestoreLastGame && _settings.LastOpenedAppId != 0)
             {
-                var match = list.FirstOrDefault(g => g.AppId == _settings.LastOpenedAppId);
+                var match = list.OfType<SteamGame>().FirstOrDefault(g => g.AppId == _settings.LastOpenedAppId);
                 if (match != null) { _restoredLastGame = true; GamesList.SelectedItem = match; }
             }
         }

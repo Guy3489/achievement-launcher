@@ -96,6 +96,15 @@ public partial class MainWindow
         }
     }
 
+    private void LibraryPlan_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { DataContext: GamePlan plan } || !ReadPlans()) return;
+        NewGame.Clear();
+        SelectPlan(plan);
+        RouteOverlay.Visibility = Visibility.Visible;
+        NewGoal.Focus();
+    }
+
     private void OpenRoute_Click(object sender, RoutedEventArgs e)
     {
         if (!ReadPlans()) return;
@@ -154,6 +163,7 @@ public partial class MainWindow
             plan = new GamePlan { Name = name, Platform = platform };
             _plans!.Add(plan);
             SavePlans();
+            ApplyGamesFilter();
         }
         SelectPlan(plan);
         NewGame.Clear();

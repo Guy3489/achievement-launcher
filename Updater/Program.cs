@@ -18,6 +18,9 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args.Length == 3 && args[1] == "remove" && int.TryParse(args[0], out int owner) &&
+            Guid.TryParseExact(args[2], "N", out _))
+            return Removal.Run(owner, args[2]);
         if (args.Length != 3 || !int.TryParse(args[0], out int pid) ||
             (args[1] != "portable" && args[1] != "setup") || args[2].Length != 64) return 2;
         string ticket = new DirectoryInfo(Work).Name;

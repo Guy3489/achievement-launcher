@@ -211,6 +211,51 @@ foreach ($file in Get-ChildItem $portable -Recurse -File) {
         throw "Installed file mismatch: $relative"
     }
 }
-Invoke-SetupCheck (Join-Path $installed 'unins000.exe') ''
+function Test-FullRemoval([string]$Folder, [bool]$PortableMode) {
+    $data = Join-Path $env:LOCALAPPDATA 'AchievementLauncher'
+    $app = Join-Path $Folder 'AchievementLauncher.exe'
+    $ticket = [guid]::NewGuid().ToString('N')
+    $tool = Join-Path $Folder 'AchievementLauncher-Update.exe'
+    if ($PortableMode) {
+        $copy = Join-Path $testRoot "$ticket.tmp.exe"
+        Copy-Item $tool $copy
+        $tool = $copy
+    }
+    $note = Join-Path $Folder 'personal-note.txt'
+    Set-Content $note 'keep'
+    $ui = Start-Process $app -WorkingDirectory $Folder -PassThru
+    if (!$ui.WaitForInputIdle(15000)) { throw 'Launcher not started' }
+    Start-Sleep -Seconds 2
+    $ui.Refresh()
+    foreach ($dir in 'cache','webview2','updates') {
+        New-Item -ItemType Directory -Force -Path "$data\$dir" | Out-Null
+        Set-Content "$data\$dir\fixture" 'remove'
+    }
+    Set-Content "$data\routes.dat" 'remove'
+    Set-Content "$data\progress.dat" 'remove'
+    Set-Content "$data\personal.txt" 'keep'
+    $ready = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,"Local\AL-Remove-$ticket")
+    $proceed = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,"Local\AL-Confirm-$ticket")
+    $worker = Start-Process $tool -ArgumentList "$($ui.Id) remove $ticket" -WorkingDirectory $testRoot -PassThru
+    if (!$ready.WaitOne(12000) -or !(Test-Path $app) -or !(Test-Path "$data\routes.dat")) { throw 'Removal preparation failed' }
+    $null = $proceed.Set()
+    if (!$ui.CloseMainWindow() -or !$ui.WaitForExit(15000)) { throw 'UI did not close on removal' }
+    if (!$worker.WaitForExit(30000) -or $worker.ExitCode -ne 0) { throw 'Removal helper failed' }
+    $ready.Dispose()
+    $proceed.Dispose()
+    for ($i=0;$i -lt 100 -and @(Get-ChildItem $Folder -Recurse -File | Where-Object FullName -ne $note).Count;$i++) { Start-Sleep -Milliseconds 250 }
+    $extra = @(Get-ChildItem $Folder -Recurse -File | Where-Object FullName -ne $note)
+    if ($extra.Count) { $extra | Select-Object Name | Out-Host; throw 'Package files left behind' }
+    if (!(Test-Path $note) -or !(Test-Path "$data\personal.txt")) { throw 'Unrelated file deleted' }
+    foreach ($item in 'cache','webview2','updates','settings.dat','progress.dat','routes.dat') {
+        if (Test-Path "$data\$item") { throw "Data left behind: $item" }
+    }
+    Remove-Item "$data\personal.txt"
+    Remove-Item $note
+    Write-Host "Application and profile removal OK, portable=$PortableMode"
+}
+Test-FullRemoval $portable $true
+Test-FullRemoval $installed $false
+if (Test-Path "HKCU:\$reg") { throw 'Uninstall registration still present' }
 if (Test-Path -LiteralPath $exe) { throw 'Uninstall failed' }
 Write-Host 'Install, repeat install, file hashes and uninstall OK'

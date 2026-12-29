@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/achievement-guides-1.1.4]
+    branches: [main, fix/sidebar-1.1.5]
   pull_request:
     branches: [main]
 permissions:
@@ -30,7 +30,7 @@ jobs:
       - run: node tests/player.cjs
       - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
         env:
-          CHECK_GUIDES: ${{ github.ref == 'refs/heads/fix/achievement-guides-1.1.4' && 'true' || 'false' }}
+          CHECK_GUIDES: ${{ github.ref == 'refs/heads/fix/sidebar-1.1.5' && 'true' || 'false' }}
       - name: Build installer and portable ZIP
         run: ./AchievementLauncher/release.ps1
       - name: Check release hashes, Authenticode and available Microsoft Defender
@@ -46,7 +46,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.4 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.5 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,17 +57,23 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.1.4
+      - name: Verify and publish v1.1.5
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.1.4 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.1.4 · Windows x64" --notes-file - \
+          gh release create v1.1.5 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.5 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.1.4-win-x64.zip SHA256SUMS.txt <<'NOTES'
+            AchievementLauncher-v1.1.5-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Библиотека без выпадающих меню
+
+          Вверху слева расположены «Все» и «Сортировка». Под ними три вкладки со счётчиками игр — «Установленные», «Демо» и «Сторонние». Нажмите вкладку, чтобы отфильтровать игры, или «Все», чтобы сбросить фильтр и поиск. Кнопка «Сортировка» меняет направление алфавита.
+
+          **Настройки → Система → Удалить приложение и данные** удаляет текущую копию и общие локальные данные лаунчера после подтверждения. Игры, сохранения и достижения Steam остаются на месте.
+
           ## Гайды для выбранного достижения
 
           Нажмите «Гайд» в списке достижений или в подсказке о следующей цели. Лаунчер ищет конкретное руководство в Steam и до трёх видео YouTube с названием игры и достижения. Если отдельного руководства нет, он проверяет разделы популярных сборников. Карточка показывает отрывок и ссылку на найденное руководство.

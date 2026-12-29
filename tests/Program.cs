@@ -143,6 +143,36 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
         }
         w.FitViewport(1140, 680, false);
         Check(w.RootLayoutGrid.Margin.Bottom == 0 && w.RootScaleTransform.ScaleY == 1, "normal window spacing restored");
+        w.BindLibrary([
+            new SteamGame { Name = "Zeta", AppId = 401, IsInstalled = true },
+            new SteamGame { Name = "Alpha", AppId = 402, IsInstalled = true },
+            new SteamGame { Name = "Demo", AppId = 403, IsInstalled = true, StoreType = "demo" },
+            new SteamGame { Name = "Shared", AppId = 404, IsFromOtherAccount = true },
+            new SteamGame { Name = "Online", AppId = 405 } ]);
+        static void Click(System.Windows.Controls.Button b) => b.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        w.WindowViewport.Measure(new System.Windows.Size(1140, 680));
+        w.WindowViewport.Arrange(new System.Windows.Rect(0, 0, 1140, 680));
+        var top = w.BtnFilterAll.TranslatePoint(new System.Windows.Point(), w.WindowViewport);
+        var tabs = new[] { w.FilterInstalled, w.FilterDemos, w.FilterOther };
+        var y = tabs.Select(b => b.TranslatePoint(new System.Windows.Point(), w.WindowViewport).Y).ToArray();
+        Check(y.All(v => v > top.Y && Math.Abs(v - y[0]) < 1) &&
+            w.GamesList.TranslatePoint(new System.Windows.Point(), w.WindowViewport).Y > y[0], "three inline tabs under All and above games");
+        Check(w.GamesList.Items.Count == 5 && w.AllLibraryCount.Text == "5", "all games including uninstalled");
+        Click(w.FilterInstalled);
+        Check(w.GamesList.Items.Count == 2 && ((SteamGame)w.GamesList.Items[0]).AppId == 402, "installed and sorted");
+        Click(w.SortLibrary);
+        Check(((SteamGame)w.GamesList.Items[0]).AppId == 401, "descending inside selected tab");
+        Click(w.FilterDemos);
+        Check(w.GamesList.Items.Count == 1 && ((SteamGame)w.GamesList.Items[0]).AppId == 403, "demo tab");
+        Click(w.FilterOther);
+        Check(w.GamesList.Items.Count == 1 && ((SteamGame)w.GamesList.Items[0]).AppId == 404, "third-party tab");
+        w.SearchBox.Text = "not in library";
+        Check(w.GamesList.Items.Count == 0, "search within category");
+        Click(w.BtnFilterAll);
+        Check(w.GamesList.Items.Count == 5 && w.SearchBox.Text == "", "all resets category and search");
+        Check(LibrarySections.Build([], [new GamePlan { Name = "Manual", Platform = "GOG" }, new GamePlan { AppId = 1 }],
+            Shelf.Other, "gog", false).Count == 1, "manual routes without duplicate Steam games");
+        Check(w.PageUpdate.IsAncestorOf(w.RemoveApplication), "removal in System settings");
         w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
         var pages = new[] { w.PageTheme, w.PageGames, w.PageSteam, w.PageUpdate, w.PageEffects };
         foreach (var (tab, expected) in new[] { (w.PrefTheme, 2), (w.PrefGames, 1), (w.PrefSteam, 1), (w.PrefUpdate, 1), (w.PrefAll, 5) })

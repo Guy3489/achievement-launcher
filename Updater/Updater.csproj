@@ -9,6 +9,7 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Condition="Exists('$(PortableInventory)')" Include="$(PortableInventory)" LogicalName="portable-files.txt" />
     <Reference Include="System.IO.Compression" />
     <Reference Include="System.Windows.Forms" />
   </ItemGroup>

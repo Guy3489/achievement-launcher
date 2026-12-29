@@ -144,7 +144,7 @@ internal static class SteamAppIndex
         }
         if (type is not ("game" or "demo") || name.Length is 0 or > 256 ||
             name.Any(char.IsControl) || SteamGameLoader.IsPlaceholderName(name)) return;
-        if (SteamGameLoader.IsPlaceholderName(game.Name)) game.Name = name;
+        if (SteamGameLoader.IsPlaceholderName(game.Name) || game.Name == game.AppId.ToString()) game.Name = name;
         game.StoreType = type;
         if (type == "demo" && parent != 0 && parent != game.AppId && string.IsNullOrEmpty(game.ShortDescription))
             game.ParentStoreId = parent;

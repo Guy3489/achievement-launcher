@@ -10,6 +10,7 @@ public partial class MainWindow
     private SteamClientState? _scannedClient;
     private string? _libraryAccount;
     private bool _publicList;
+    private HashSet<uint> _indexedApps = [];
     private bool _checkingClient;
     private readonly DispatcherTimer _steamWatch = new() { Interval = TimeSpan.FromSeconds(6) };
 
@@ -34,6 +35,8 @@ public partial class MainWindow
             using var started = Process.Start(new ProcessStartInfo("steam://open/games") { UseShellExecute = true });
             SteamSyncNote.Text = UiLanguage.English ? "Sign in to Steam. The library will refresh automatically." :
                 "Войдите в Steam. Список обновится автоматически.";
+            _steamWatch.Tick -= CheckSteamLogin;
+            _steamWatch.Tick += CheckSteamLogin;
             _steamWatch.Interval = TimeSpan.FromSeconds(2);
             _steamWatch.Start();
         }
@@ -52,13 +55,6 @@ public partial class MainWindow
         {
             var state = await Task.Run(SteamLibrary.State);
             if (_closing || _readingLibrary || BusyWithGame || state == _scannedClient) return;
-            if (state.Running && state.Active == null)
-            {
-                _scannedClient = state;
-                _publicList = false;
-                SetSyncNote();
-                return;
-            }
             LoadGames();
         }
         finally { _checkingClient = false; }
@@ -74,7 +70,9 @@ public partial class MainWindow
             : state.Active == null
                 ? (en ? "Sign in to Steam. The list will refresh automatically." : "Войдите в Steam. Список обновится сам.")
                 : _publicList ? ""
-                : (en ? "Local list · Steam profile unavailable" : "Локальный список · профиль Steam недоступен");
+                : SteamLibrary.OnlineEnabled ? (en ? "Steam Web API unavailable · local list" : "Steam Web API недоступен · локальный список")
+                : _indexedApps.Count == 0 ? (en ? "Check Steam library folders, then press ↻" : "Проверьте папки библиотеки в Steam и нажмите ↻.")
+                : "";
         SteamSyncNote.Visibility = SteamSyncNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
@@ -114,8 +112,9 @@ public partial class MainWindow
             var state = await Task.Run(SteamLibrary.State, ct);
             if (ct.IsCancellationRequested || _closing) return;
             string? account = await Task.Run(() => SteamGameLoader.Account(state), ct);
-            var online = SteamLibrary.PublicGames(state.Active, ct);
-            var games = await Task.Run(() => NormalizeGamesList(SteamGameLoader.LoadAllLibraryGames(account)), ct);
+            var online = SteamLibrary.OwnedGames(state.Active, ct);
+            _indexedApps = await Task.Run(() => SteamLibrary.InstalledIndexFromClient(SteamGameLoader.GetSteamPath()), ct);
+            var games = await Task.Run(() => NormalizeGamesList(SteamGameLoader.LoadAllLibraryGames(account, _indexedApps)), ct);
             if (_closing || ct.IsCancellationRequested || BusyWithGame) return;
             if (!_isGamesLoaded) ReadPlans();
             if (_libraryAccount != account)
@@ -151,7 +150,7 @@ public partial class MainWindow
             }
             BindLibrary(games);
             SetSyncNote();
-            if (state.Active != null)
+            if (state.Active != null && SteamLibrary.OnlineEnabled)
             {
                 SteamSyncNote.Text = UiLanguage.English ? "Checking the Steam profile…" : "Сверяем с профилем Steam…";
                 SteamSyncNote.Visibility = Visibility.Visible;
@@ -177,6 +176,14 @@ public partial class MainWindow
             {
                 var replacement = games.FirstOrDefault(g => g.AppId == _currentGame.AppId);
                 if (replacement == null) ClearMissingSelection();
+                else
+                {
+                    _currentGame.IsInstalled = false;
+                    _currentGame.InstallFolder = null;
+                    _currentGame.IsFromOtherAccount = false;
+                    _currentGame.Name = replacement.Name;
+                    games[games.IndexOf(replacement)] = _currentGame;
+                }
             }
             SetSyncNote();
             RefreshGamesListPreservingView();

@@ -2,8 +2,8 @@ using Microsoft.Win32;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
-using System.Xml;
-using System.Xml.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace AchievementLauncher;
 
@@ -44,46 +44,75 @@ internal static class SteamLibrary
         AutomaticDecompression = System.Net.DecompressionMethods.All
     }) { Timeout = TimeSpan.FromSeconds(6), MaxResponseContentBufferSize = 12 * 1024 * 1024 };
 
-    internal static async Task<Dictionary<uint,string>?> PublicGames(string? account, CancellationToken ct)
+    internal const string ApiVariable = "ACHIEVEMENT_LAUNCHER_STEAM_API_KEY";
+    internal static bool OnlineEnabled => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ApiVariable));
+
+    internal static Task<Dictionary<uint,string>?> OwnedGames(string? account, CancellationToken ct) =>
+        OwnedGames(Community, account, Environment.GetEnvironmentVariable(ApiVariable), ct);
+
+    internal static async Task<Dictionary<uint,string>?> OwnedGames(HttpClient http, string? account, string? apiKey, CancellationToken ct)
     {
-        if (!ValidId(account)) return null;
+        if (!ValidId(account) || apiKey == null || !Regex.IsMatch(apiKey, @"\A[a-fA-F0-9]{32}\z")) return null;
         try
         {
-            var url = $"https://steamcommunity.com/profiles/{account}/games/?tab=all&xml=1";
-            using var response = await Community.GetAsync(url,ct).ConfigureAwait(false);
+            string url = $"https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?steamid={account}&include_appinfo=1&include_played_free_games=1&format=json";
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Add("x-webapi-key", apiKey);
+            using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) return null;
-            var xml = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return Parse(xml,account!);
+            return Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException) { return null; }
     }
 
-    internal static Dictionary<uint,string>? Parse(string xml, string account)
+    internal static Dictionary<uint,string>? Parse(string json)
     {
-        if (!ValidId(account)) return null;
         try
         {
-            using var input = new StringReader(xml);
-            using var reader = XmlReader.Create(input, new XmlReaderSettings
-            {
-                DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 12 * 1024 * 1024
-            });
-            var root = XDocument.Load(reader).Root;
-            if (root?.Name != "gamesList" || root.Element("steamID64")?.Value.Trim() != account ||
-                root.Element("games") is not { } games || root.Element("error") != null) return null;
+            using var doc = JsonDocument.Parse(json);
+            if (!doc.RootElement.TryGetProperty("response", out var response) ||
+                !response.TryGetProperty("games", out var games) || games.ValueKind != JsonValueKind.Array) return null;
             var result = new Dictionary<uint,string>();
-            foreach (var entry in games.Elements("game"))
+            foreach (var entry in games.EnumerateArray())
             {
-                if (!uint.TryParse(entry.Element("appID")?.Value, out var id) ||
-                    id < 10 || SteamGameLoader.IgnoredAppIds.Contains(id)) continue;
-                string name = entry.Element("name")?.Value.Trim() ?? "";
+                if (!entry.TryGetProperty("appid", out var app) || !app.TryGetUInt32(out uint id) ||
+                    id < 10 || SteamGameLoader.IgnoredAppIds.Contains(id) ||
+                    !entry.TryGetProperty("name", out var label) || label.ValueKind != JsonValueKind.String) continue;
+                string name = label.GetString()?.Trim() ?? "";
                 if (name.Length is > 0 and <= 256 && !name.Any(char.IsControl) &&
                     !SteamGameLoader.IsPlaceholderName(name)) result[id] = name;
             }
             return result.Count == 0 ? null : result;
         }
-        catch (XmlException) { return null; }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) { return null; }
+    }
+
+    // Only the nested "apps" maps contain installation IDs. Numeric library indexes and sizes are not titles.
+    internal static HashSet<uint> InstalledIndex(string vdf)
+    {
+        var ids = new HashSet<uint>();
+        foreach (Match block in Regex.Matches(vdf, @"""apps""\s*\{([^{}]*)\}", RegexOptions.IgnoreCase))
+        foreach (Match pair in Regex.Matches(block.Groups[1].Value, @"""(\d+)""\s+""\d+"""))
+            if (uint.TryParse(pair.Groups[1].Value, out var id) && id > 0) ids.Add(id);
+        return ids;
+    }
+
+    internal static HashSet<uint> InstalledIndexFromClient(string? root)
+    {
+        if (root == null) return [];
+        foreach (string dir in new[] { "steamapps", "config" })
+        {
+            try
+            {
+                string path = Path.Combine(root, dir, "libraryfolders.vdf");
+                if (!File.Exists(path)) continue;
+                var ids = InstalledIndex(File.ReadAllText(path));
+                if (ids.Count > 0) return ids;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        return [];
     }
 
     internal static void Merge(List<SteamGame> local, Dictionary<uint,string> published)

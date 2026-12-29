@@ -354,6 +354,51 @@ namespace AchievementLauncher
                    Regex.IsMatch(value, @"^AppID\s*\d+$", RegexOptions.IgnoreCase);
         }
 
+        internal static bool MatchesSteamFolder(string? path, IEnumerable<string> libraries)
+        {
+            if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path)) return false;
+            string full = Path.GetFullPath(path);
+            if (!libraries.Any(root => full.StartsWith(Path.GetFullPath(Path.Combine(root,"common")) +
+                Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))) return false;
+            return Directory.Exists(full) && Directory.EnumerateFileSystemEntries(full).Any();
+        }
+
+        // If a manifest is temporarily missing (e.g. during updates), require independent evidence.
+        private static SteamGame? IndexedInstallation(uint id, List<string> libraries)
+        {
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,view);
+                    using var app = registry.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Steam App {id}");
+                    if (app?.GetValue("InstallLocation") is not string path || !MatchesSteamFolder(path, libraries)) continue;
+                    string? name = app.GetValue("DisplayName") as string;
+                    return new SteamGame { AppId = id, IsInstalled = true, InstallFolder = Path.GetFullPath(path),
+                        Name = IsPlaceholderName(name) || IsGarbageName(name) ? $"Игра (AppID {id})" : name!.Trim(),
+                        HeaderImageUrl = GetDirectHeaderUrl(id) };
+                }
+                catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException or System.Security.SecurityException) { }
+            }
+            return null;
+        }
+
+        private static string? InstalledTitle(uint id)
+        {
+            foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using var registry = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,view);
+                    using var app = registry.OpenSubKey($@"Software\Microsoft\Windows\CurrentVersion\Uninstall\Steam App {id}");
+                    if (app?.GetValue("DisplayName") is string name && name.Length <= 256 &&
+                        !IsPlaceholderName(name) && !IsGarbageName(name)) return name.Trim();
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
+            }
+            return null;
+        }
+
         private static bool IsGarbageName(string? name)
         {
             if (string.IsNullOrWhiteSpace(name)) return true;
@@ -571,11 +616,17 @@ namespace AchievementLauncher
 
         public static List<SteamGame> LoadAllLibraryGames() => LoadAllLibraryGames(GetActiveSteamId64());
 
-        internal static List<SteamGame> LoadAllLibraryGames(string? account)
+        internal static List<SteamGame> LoadAllLibraryGames(string? account, HashSet<uint>? installedIndex = null)
         {
             var gamesById = LoadInstalledGames(account).ToDictionary(g => g.AppId);
             var manifestIds = gamesById.Keys.ToHashSet();
             if (string.IsNullOrEmpty(_steamPath)) return gamesById.Values.ToList();
+            var libraries = GetSteamAppsDirectories(_steamPath);
+            foreach (var id in installedIndex ?? SteamLibrary.InstalledIndexFromClient(_steamPath))
+            {
+                if (id < 10 || IgnoredAppIds.Contains(id) || gamesById.ContainsKey(id)) continue;
+                if (IndexedInstallation(id, libraries) is { } retry) gamesById[id] = retry;
+            }
             var config = ConfigPath(_steamPath,account);
             try
             {
@@ -617,6 +668,12 @@ namespace AchievementLauncher
                 gamesById.Remove(id);
 
             SteamAppIndex.Fill(_steamPath, gamesById);
+            foreach (var game in gamesById.Values)
+            {
+                if (!IsPlaceholderName(game.Name) && game.Name != game.AppId.ToString()) continue;
+                string? title = InstalledTitle(game.AppId);
+                if (title != null) game.Name = title;
+            }
             return gamesById.Values.Where(g => g.IsValidGame).OrderBy(g => g.Name).ToList();
         }
 

@@ -306,6 +306,8 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    Check(SteamGameLoader.MatchesSteamFolder(game, paths) && !SteamGameLoader.MatchesSteamFolder(root.FullName, paths),
+        "library recovered installs must be inside Steam common");
     const string fixtureAccount = "76561197960265851";
     Check(SteamGameLoader.ConfigPath(root.FullName, null) == null &&
         SteamGameLoader.ConfigPath(root.FullName, fixtureAccount) == Path.Combine(root.FullName, "userdata", "123", "config", "localconfig.vdf"),
@@ -319,18 +321,22 @@ try
         }
         """;
     Check(SteamGameLoader.ConfigGames(conf).SequenceEqual(new uint[] {620,222}), "library only direct app keys from Valve/Steam/apps");
-    const string profileXml = """
-        <gamesList><steamID64>76561197960265851</steamID64><games>
-        <game><appID>620</appID><name><![CDATA[Portal 2]]></name></game>
-        <game><appID>620</appID><name>Portal 2</name></game>
-        <game><appID>220</appID><name>Half-Life 2</name></game>
-        <game><appID>228980</appID><name>Redistributables</name></game>
-        </games></gamesList>
+    const string indexText = """
+        "libraryfolders" { "0" { "path" "C:\\Games" "apps" { "620" "3124" "777" "0" } }
+             "1" { "apps" { "220" "554534" "620" "255" } } }
         """;
-    var list = SteamLibrary.Parse(profileXml,fixtureAccount);
-    Check(list?.Count == 2 && SteamLibrary.Parse(profileXml, "76561197960265852") == null &&
-        SteamLibrary.Parse("<html>Private</html>",fixtureAccount) == null && SteamLibrary.Parse("<bad",fixtureAccount) == null,
+    Check(SteamLibrary.InstalledIndex(indexText).SetEquals([620u,777u,220u]), "library Steam index from two disks without sizes or duplicates");
+    using var api = new HttpClient(new ProfileFixture());
+    var list = await SteamLibrary.OwnedGames(api, fixtureAccount, new string('A',32), default);
+    Check(list?.Count == 2 && SteamLibrary.Parse("""{"response":{}}""") == null &&
+        SteamLibrary.Parse("<html>Private</html>") == null && SteamLibrary.Parse("<bad") == null,
         "profile validation, private or malformed responses and Steam tools");
+    using (var noKey = new HttpClient(new NoRequests()))
+    {
+        Check(await SteamLibrary.OwnedGames(noKey, fixtureAccount, null, default) == null &&
+            await SteamLibrary.OwnedGames(noKey, null, new string('A',32), default) == null,
+            "profile requires explicit key and valid active account");
+    }
     var fixtures = new List<SteamGame> {
         new() { AppId=620, Name="AppID: 620", IsInstalled=true, IsFromOtherAccount=true },
         new() { AppId=888, Name="Shared game", IsInstalled=true, IsFromOtherAccount=true } };
@@ -404,12 +410,6 @@ try
     }
     if (Environment.GetEnvironmentVariable("CHECK_CATALOG") == "true")
     {
-        // Public example from Steamworks Community Data. Report availability only.
-        using (var limit = new CancellationTokenSource(8000))
-        {
-            var sample = await SteamLibrary.PublicGames("76561197968575517",limit.Token);
-            Console.WriteLine("Live Steam community list available: " + (sample != null));
-        }
         using var online = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
         try
         {
@@ -826,4 +826,19 @@ sealed class NoRequests : HttpMessageHandler
 {
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
         throw new Exception("Unexpected network call on a cache hit");
+}
+
+sealed class ProfileFixture : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        if (request.RequestUri?.Host != "api.steampowered.com" || !request.RequestUri.Query.Contains("steamid=76561197960265851") ||
+            request.RequestUri.Query.Contains("key=") || !request.Headers.Contains("x-webapi-key"))
+            throw new Exception("Invalid Steam endpoint or authorization");
+        const string data = """
+            {"response":{"games":[{"appid":620,"name":"Portal 2"},{"appid":620,"name":"Portal 2"},
+                {"appid":220,"name":"Half-Life 2"},{"appid":228980,"name":"Redistributables"}]}}
+            """;
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(data) });
+    }
 }

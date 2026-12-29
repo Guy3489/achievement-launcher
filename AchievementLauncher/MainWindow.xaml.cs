@@ -2796,7 +2796,12 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private string BuildLibrarySummaryText()
         {
             int found = _allGames.Count;
-            if (_publicList) return UiLanguage.English ? $"Checked with Steam · {found}" : $"Сверено со Steam · {found}";
+            if (_publicList) return UiLanguage.English ? $"Steam profile · {found}" : $"Профиль Steam · {found}";
+            if (_indexedApps.Count > 0)
+            {
+                int verified = _allGames.Count(g => g.IsInstalled && _indexedApps.Contains(g.AppId));
+                return UiLanguage.English ? $"Local · {found} · verified installs: {verified}" : $"Локально · {found} · сверено установок: {verified}";
+            }
             return (UiLanguage.English ? $"Steam library · {found}" : $"В библиотеке Steam · {found}");
         }
 

@@ -88,10 +88,17 @@ public partial class MainWindow
         if (!string.IsNullOrWhiteSpace(game.ReleaseDate)) rows["Дата выхода"] = game.ReleaseDate;
         if (game.StoreFacts != null)
             foreach (var pair in game.StoreFacts) rows[pair.Key] = pair.Value;
-        GameFacts.ItemsSource = rows;
-        SpecsStatus.Text = loading ? "Загрузка данных магазина…" : game.StoreFacts?.Count > 0
-            ? "Источник — Steam. Показаны сведения, опубликованные для этой игры."
-            : "Дополнительные сведения недоступны. Проверьте страницу магазина.";
+        GameFacts.ItemsSource = UiLanguage.English ? rows.Select(pair => new KeyValuePair<string,string>(
+            pair.Key switch
+            {
+                "Разработчик" => "Developer", "Дата выхода" => "Release date", "Издатель" => "Publisher",
+                "Жанры" => "Genres", "Возможности" => "Features", "Платформы" => "Platforms",
+                "Дополнения" => "DLC", "Языки" => "Languages",
+                _ => pair.Key.Replace(" · минимум", " · minimum").Replace(" · рекомендовано", " · recommended")
+            }, pair.Value)).ToList() : rows;
+        SpecsStatus.Text = loading ? (UiLanguage.English ? "Loading store data…" : "Загрузка данных магазина…") : game.StoreFacts?.Count > 0
+            ? (UiLanguage.English ? "Source: Steam. Only published details are shown." : "Источник — Steam. Показаны сведения, опубликованные для этой игры.")
+            : (UiLanguage.English ? "Details unavailable. Check the store page." : "Дополнительные сведения недоступны. Проверьте страницу магазина.");
     }
 
     internal static Dictionary<string, string> ParseStoreFacts(JsonElement data)
@@ -124,7 +131,7 @@ public partial class MainWindow
                 .Select(p => p.Name switch { "windows" => "Windows", "mac" => "macOS", "linux" => "Linux", _ => p.Name })));
         if (data.TryGetProperty("achievements", out var achievements) && achievements.ValueKind == JsonValueKind.Object &&
             achievements.TryGetProperty("total", out var count) && count.ValueKind == JsonValueKind.Number)
-            Add("Достижения", count.ToString());
+            Add((UiLanguage.English ? "Achievements" : "Достижения"), count.ToString());
         if (data.TryGetProperty("dlc", out var dlc) && dlc.ValueKind == JsonValueKind.Array)
             Add("Дополнения", dlc.GetArrayLength().ToString());
         Add("Языки", Read(data, "supported_languages"));

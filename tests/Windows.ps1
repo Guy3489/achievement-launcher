@@ -156,7 +156,7 @@ function Test-PreservedSettings {
     $bytes = [System.Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($settings),
         [Text.Encoding]::UTF8.GetBytes('AchievementLauncher.DPAPI.v1'),[System.Security.Cryptography.DataProtectionScope]::CurrentUser)
     $saved = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
-    if ($saved.EffectsFps -ne 30 -or $saved.ShowAppIds -ne $false -or $saved.AutomaticUpdates -ne $false -or $saved.TrailerSource -ne 'youtube' -or $saved.GuideSource -ne 'google') {
+    if ($saved.EffectsFps -ne 30 -or $saved.ShowAppIds -ne $false -or $saved.AutomaticUpdates -ne $false -or $saved.TrailerSource -ne 'youtube' -or $saved.GuideSource -ne 'google' -or $saved.Language -ne 'en' -or $saved.DescriptionLocale -ne 'de') {
         throw 'User preferences lost during upgrade'
     }
 }
@@ -165,7 +165,7 @@ function Test-PreservedSettings {
 Test-LauncherWindow $portable
 if ([IO.File]::ReadAllText($settings) -ne 'unreadable test data') { throw 'Unreadable profile overwritten' }
 Remove-Item $settings
-[IO.File]::WriteAllText($oldSettings, '{"EffectsFps":30,"ShowAppIds":false,"AutomaticUpdates":false,"TrailerSource":"youtube","GuideSource":"google"}')
+[IO.File]::WriteAllText($oldSettings, '{"EffectsFps":30,"ShowAppIds":false,"AutomaticUpdates":false,"TrailerSource":"youtube","GuideSource":"google","Language":"en","DescriptionLocale":"de"}')
 Test-LauncherWindow $portable
 Test-PreservedSettings
 Write-Host 'Profile migration and unreadable profile protection OK'

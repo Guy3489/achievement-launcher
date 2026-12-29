@@ -21,12 +21,12 @@ public partial class MainWindow
     private void SyncGuideSource()
     {
         GoogleGuideSearch.Visibility = GoogleGuides ? Visibility.Visible : Visibility.Collapsed;
-        AchSearchPlaceholder.Text = GoogleGuides ? "Название достижения или вопрос" : "Найти достижение";
+        AchSearchPlaceholder.Text = GoogleGuides ? (UiLanguage.English ? "Achievement or question" : "Название достижения или вопрос") : (UiLanguage.English ? "Find an achievement" : "Найти достижение");
         GuideHelp.Text = _settings.GuideSource switch
         {
-            "steam" => "Только руководства сообщества Steam. Поиск видео и Google отключён.",
-            "google" => "Кнопка «Гайд» открывает Google в браузере. Можно ввести вопрос в поиске достижений и нажать Enter даже без запуска игры.",
-            _ => "Руководство Steam и до трёх видео YouTube. Поиск в Google доступен по кнопке."
+            "steam" => (UiLanguage.English ? "Steam Community guides only. Google and video searches are off." : "Только руководства сообщества Steam. Поиск видео и Google отключён."),
+            "google" => (UiLanguage.English ? "Guide opens Google in your browser. Type a question in the achievement search and press Enter, even without starting the game." : "Кнопка «Гайд» открывает Google в браузере. Можно ввести вопрос в поиске достижений и нажать Enter даже без запуска игры."),
+            _ => (UiLanguage.English ? "Steam guides and up to three YouTube videos. Google is available on request." : "Руководство Steam и до трёх видео YouTube. Поиск в Google доступен по кнопке.")
         };
         if (AchievementDetailOverlay.Visibility == Visibility.Visible && _selectedDetailAchievement is { } item)
             OpenAchievementDetails(item);
@@ -59,14 +59,14 @@ public partial class MainWindow
         var url = AchievementGuides.GoogleUrl(game, goal);
         if (url == null)
         {
-            ShowToast("Выберите игру или введите вопрос в поиск достижений.", true);
+            ShowToast((UiLanguage.English ? "Choose a game or enter a question in the achievement search." : "Выберите игру или введите вопрос в поиск достижений."), true);
             AchSearchBox.Focus();
             return;
         }
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
-            ShowToast("Не удалось открыть Google. Проверьте браузер по умолчанию.", true);
+            ShowToast((UiLanguage.English ? "Could not open Google. Check your default browser." : "Не удалось открыть Google. Проверьте браузер по умолчанию."), true);
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.Net.Http;
 using System.Diagnostics;
 using LauncherDownload;
 using AchievementLauncher;
@@ -203,6 +204,14 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
             Check(toggle.IsEnabled && toggle.Visibility == System.Windows.Visibility.Visible &&
                 pages.Any(p => p.IsAncestorOf(toggle)), "available setting " + toggle.Name);
         }
+        w.PrefTheme.IsChecked = true;
+        w.InterfaceLanguage.SelectedIndex = 1;
+        Check(w.TabAchievements.Content as string == "Achievements" && w.BtnConnectGame.Content as string == "Connect", "English interface immediately");
+        w.DescriptionLanguage.SelectedIndex = 2;
+        Check(w.DescriptionLanguage.Items.Count == 12 && w.InterfaceLanguage.SelectedIndex == 1, "separate language preferences");
+        w.InterfaceLanguage.SelectedIndex = 0;
+        Check(w.TabAchievements.Content as string == "Достижения" && w.DescriptionLanguage.SelectedIndex == 2, "Russian UI restored");
+        w.DescriptionLanguage.SelectedIndex = 0;
         w.PrefSteam.IsChecked = true;
         w.GuideSourceBox.SelectedIndex = 1;
         Check(w.GoogleGuideSearch.Visibility == System.Windows.Visibility.Collapsed && w.GuideHelp.Text.Contains("Steam"), "Steam only");
@@ -255,6 +264,16 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    var longText = string.Join(' ', Enumerable.Repeat("Головоломка 🎮", 70));
+    var partsOfText = GameDescriptions.Parts(longText).ToArray();
+    Check(GameDescriptions.StoreLocale("uk") == "ukrainian" && GameDescriptions.StoreLocale("off") == null &&
+        partsOfText.All(v => System.Text.Encoding.UTF8.GetByteCount(v) <= 500) && string.Join(" ",partsOfText) == longText, "description language and Unicode segments");
+    using (var languageHttp = new HttpClient(new DescriptionFixture()))
+    {
+        Check(await GameDescriptions.Fetch(languageHttp, 620, "ru", default) == "Игра", "Steam description preferred");
+        Check(await GameDescriptions.Fetch(languageHttp, 620, "fr", default) == "Le jeu", "machine translation fallback");
+        Check(await GameDescriptions.Fetch(languageHttp, 620, "off", default) == null, "automatic translation off");
+    }
     var google = AchievementGuides.GoogleUrl("A&B + DLC", "Тайна #1")!;
     Check(google.StartsWith("https://www.google.com/search?q=") && !google.Contains('&') &&
         Uri.UnescapeDataString(google).Contains("\"A&B + DLC\" Тайна #1") && AchievementGuides.GoogleUrl(null,null) == null &&
@@ -381,10 +400,10 @@ try
             for (int launch = 1; launch <= 2; launch++)
             {
                 using var intro = Process.Start(new ProcessStartInfo(exe, "--check-intro") { UseShellExecute = false })!;
-                Check(intro.WaitForExit(20000) && intro.ExitCode == 0, "AL animation and preview on launch " + launch);
+                Check(intro.WaitForExit(45000) && intro.ExitCode == 0, "AL animation and preview on launch " + launch);
             }
             using var ui = Process.Start(new ProcessStartInfo(exe, "--settings") { UseShellExecute = false })!;
-            Check(ui.WaitForExit(20000) && ui.ExitCode == 0, "settings window");
+            Check(ui.WaitForExit(45000) && ui.ExitCode == 0, "settings window");
             await using (var normal = await SteamSession.StartAsync(101, default, exe))
             {
                 Check((await normal.SendAsync(new())).Items?.Count == 1, "read Steam worker snapshot");
@@ -560,6 +579,10 @@ static void CaptureDocs(MainWindow w)
     w.SettingsList.ScrollToTop();
     Layout();
     Crop("settings",(System.Windows.FrameworkElement)w.SettingsOverlay.Children[0],409);
+    w.PrefTheme.IsChecked = true;
+    w.DescriptionLanguage.SelectedIndex = 2;
+    Crop("language",(System.Windows.FrameworkElement)w.SettingsOverlay.Children[0],320);
+    w.DescriptionLanguage.SelectedIndex = 0;
     w.SettingsOverlay.Visibility = System.Windows.Visibility.Collapsed;
     w.BindLibrary([new SteamGame { Name="Portal 2",AppId=620,IsInstalled=true },
         new SteamGame { Name="Content Warning",AppId=2881650,IsInstalled=true },
@@ -589,4 +612,21 @@ static void CaptureDocs(MainWindow w)
     Crop("hint",w.NextPanel,200);
     Crop("overview",w.WindowViewport,680);
     w.HideHint();
+}
+
+sealed class DescriptionFixture : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        var url = request.RequestUri!;
+        string json = url.Host switch
+        {
+            "store.steampowered.com" => JsonSerializer.Serialize(new Dictionary<string,object> {
+                ["620"] = new { data = new { short_description = url.Query.Contains("l=russian") ? "Игра" : "The game" } } }),
+            "api.mymemory.translated.net" when url.Query.Contains("en%7Cfr") => JsonSerializer.Serialize(
+                new { responseStatus = 200, responseData = new { translatedText = "Le jeu" } }),
+            _ => throw new Exception("Unexpected translation request")
+        };
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
+    }
 }

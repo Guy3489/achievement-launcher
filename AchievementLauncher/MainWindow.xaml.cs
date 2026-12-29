@@ -129,7 +129,7 @@ namespace AchievementLauncher
         }
 
         public string UnlockTimeText => UnlockTime.HasValue
-            ? $"Получено {UnlockTime.Value:dd.MM.yyyy}"
+            ? (UiLanguage.English ? $"Unlocked {UnlockTime.Value:dd MMM yyyy}" : $"Получено {UnlockTime.Value:dd.MM.yyyy}")
             : string.Empty;
 
         private double? _rarityPercent;
@@ -223,10 +223,10 @@ namespace AchievementLauncher
             overlay.IsHitTestVisible = false;
             overlay.Margin = new Thickness(18);
             bool show = _displayedAchievements.Count == 0;
-            overlay.Text = _currentGame == null ? "Выберите игру в библиотеке или откройте «Мой маршрут»." :
-                _achievements.Count > 0 ? "Совпадений нет. Измените поиск или фильтр." :
-                requiresLaunchToView ? "Нажмите «Подключиться», чтобы запросить достижения." :
-                IsSteamConnectedToCurrentGame() ? "Нет доступных достижений." : "Загрузка достижений…";
+            overlay.Text = _currentGame == null ? (UiLanguage.English ? "Choose a game from the library or open My route." : "Выберите игру в библиотеке или откройте «Мой маршрут».") :
+                _achievements.Count > 0 ? (UiLanguage.English ? "No matches. Change the search or filter." : "Совпадений нет. Измените поиск или фильтр.") :
+                requiresLaunchToView ? (UiLanguage.English ? "Click Connect to load achievements." : "Нажмите «Подключиться», чтобы запросить достижения.") :
+                IsSteamConnectedToCurrentGame() ? (UiLanguage.English ? "No achievements available." : "Нет доступных достижений.") : (UiLanguage.English ? "Loading achievements…" : "Загрузка достижений…");
             overlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -402,6 +402,8 @@ namespace AchievementLauncher
             public bool FastDiscussion { get; set; } = _tabSettings.Discussions.FastModeBlockHeavyAssets &&
                 _tabSettings.Discussions.Mode != DiscussionsMode.WebViewFull;
             public bool AutoTrack { get; set; } = true;
+            public string Language { get; set; } = "ru";
+            public string DescriptionLocale { get; set; } = "off";
             public string GuideSource { get; set; } = "auto";
             public string TrailerSource { get; set; } = "auto";
             public bool AllowFullscreen { get; set; } = false;
@@ -458,32 +460,32 @@ namespace AchievementLauncher
         private static readonly ThemePalette DarkPalette = new(
             "#121417", "#181B20", "#1F2329", "#282D35", "#252C36", "#1C2026", "#1B2536", "#202D42", "#0F1115", "#99000000",
             "#262B33", "#323B48", "#F0F2F5", "#8E96A4", "#B5BCC7", "#3B82F6", "#2EA043", "#B62324",
-            "#323842", "#4A5260", "#636D7E", "Тёмная", "none");
+            "#323842", "#4A5260", "#636D7E", (UiLanguage.English ? "Dark" : "Тёмная"), "none");
 
         private static readonly ThemePalette LightPalette = new(
             "#F3F5F8", "#FFFFFF", "#EAEFF5", "#DFE6EE", "#D5DFEC", "#F8FAFC", "#E6F0FF", "#D6E6FF", "#E2E8F0", "#660F172A",
             "#CBD5E1", "#94A3B8", "#0F172A", "#475569", "#334155", "#2563EB", "#16A34A", "#DC2626",
-            "#94A3B8", "#64748B", "#475569", "Светлая", "none");
+            "#94A3B8", "#64748B", "#475569", (UiLanguage.English ? "Light" : "Светлая"), "none");
 
         private static readonly ThemePalette SpringPalette = new(
             "#111916", "#16211D", "#1E2D27", "#273A32", "#23362E", "#192621", "#172C33", "#1D3740", "#0D1411", "#9909120F",
             "#263830", "#354F44", "#ECFDF5", "#8FB3A3", "#BCE0D0", "#34D399", "#22C55E", "#D9534F",
-            "#354F44", "#4D7061", "#68917F", "Весна", "spring");
+            "#354F44", "#4D7061", "#68917F", (UiLanguage.English ? "Spring" : "Весна"), "spring");
 
         private static readonly ThemePalette SummerPalette = new(
             "#10171D", "#15202A", "#1C2C39", "#253A4B", "#213647", "#182632", "#142B3E", "#19364E", "#0B1218", "#9909121A",
             "#253848", "#345066", "#F0F9FF", "#8EB2C9", "#BAE0F5", "#0EA5E9", "#10B981", "#E11D48",
-            "#345066", "#4B718F", "#6691B3", "Лето", "summer");
+            "#345066", "#4B718F", "#6691B3", (UiLanguage.English ? "Summer" : "Лето"), "summer");
 
         private static readonly ThemePalette AutumnPalette = new(
             "#191411", "#221B17", "#2D231D", "#3B2D25", "#362921", "#261E19", "#1E2633", "#243042", "#130F0C", "#99120D0A",
             "#3A2D24", "#544134", "#FDF6EE", "#B89D8A", "#DEC8B8", "#EA580C", "#65A30D", "#C2410C",
-            "#544134", "#735947", "#91725B", "Осень", "autumn");
+            "#544134", "#735947", "#91725B", (UiLanguage.English ? "Autumn" : "Осень"), "autumn");
 
         private static readonly ThemePalette WinterPalette = new(
             "#0F151E", "#141D29", "#1B2737", "#243449", "#203044", "#172230", "#172A40", "#1D3550", "#0A1018", "#99080E17",
             "#233347", "#334A66", "#F1F7FF", "#8FA8C4", "#C3D7EC", "#60A5FA", "#2DD4BF", "#E11D48",
-            "#334A66", "#4A6A91", "#658BB8", "Зима", "winter");
+            "#334A66", "#4A6A91", "#658BB8", (UiLanguage.English ? "Winter" : "Зима"), "winter");
 
         private readonly Dictionary<uint, BitmapImage> _bannerCache = new();
         private readonly ConcurrentDictionary<(uint AppId, string AchId, bool Unlocked), BitmapSource> _iconCache = new();
@@ -600,6 +602,7 @@ namespace AchievementLauncher
 
         public MainWindow()
         {
+            UiLanguage.Apply(this, false);
             InitializeComponent();
             var workArea = SystemParameters.WorkArea;
             Width = Math.Min(Width, workArea.Width);
@@ -795,7 +798,7 @@ namespace AchievementLauncher
             catch (Exception ex)
             {
                 LogCrash(ex);
-                ShowToast($"Не удалось открыть меню действий: {ex.Message}", isError: true);
+                ShowToast((UiLanguage.English ? $"Could not open the actions menu: {ex.Message}" : $"Не удалось открыть меню действий: {ex.Message}"), isError: true);
             }
         }
 
@@ -849,8 +852,8 @@ namespace AchievementLauncher
             catch (System.Exception ex)
             {
                 MessageBox.Show(
-                    "Не удалось открыть ссылку в браузере:\n" + ex.Message,
-                    "Ошибка",
+                    (UiLanguage.English ? "Could not open the link in your browser:\n" : "Не удалось открыть ссылку в браузере:\n") + ex.Message,
+                    (UiLanguage.English ? "Error" : "Ошибка"),
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
             }
@@ -953,7 +956,7 @@ namespace AchievementLauncher
         private static readonly Lazy<string> PlayerTemplate = new(() =>
         {
             using var stream = typeof(MainWindow).Assembly.GetManifestResourceStream("ReleaseVideoPlayer.html");
-            using var reader = new StreamReader(stream ?? throw new InvalidDataException("Нет шаблона плеера."), Encoding.UTF8);
+            using var reader = new StreamReader(stream ?? throw new InvalidDataException((UiLanguage.English ? "Missing player template." : "Нет шаблона плеера.")), Encoding.UTF8);
             string html = reader.ReadToEnd();
             using var hls = typeof(MainWindow).Assembly.GetManifestResourceStream("hls.min.js");
             if (hls == null) return html;
@@ -1121,7 +1124,7 @@ namespace AchievementLauncher
             {
                 _videoLoadCts.Cancel();
                 if (VideoSource == "auto") _ = ShowYouTubeAsync(_activeVideoAppId);
-                else VideoStatusText.Text = "Видео Steam недоступно. Выберите другой источник.";
+                else VideoStatusText.Text = (UiLanguage.English ? "Steam video unavailable. Try another source." : "Видео Steam недоступно. Выберите другой источник.");
                 return;
             }
             _ = ShowMovieAsync(_activeVideoAppId);
@@ -1137,8 +1140,8 @@ namespace AchievementLauncher
             _loadedVideoAppId = 0;
             var view = ReleaseVideoWebView;
             view.Visibility = Visibility.Hidden;
-            VideoStatusText.Text = _movieIndex > 0 ? "Другой ролик этой игры…" :
-                _refetched ? "Обновление ссылок…" : "Загрузка трейлера…";
+            VideoStatusText.Text = _movieIndex > 0 ? (UiLanguage.English ? "Trying another trailer…" : "Другой ролик этой игры…") :
+                _refetched ? (UiLanguage.English ? "Refreshing links…" : "Обновление ссылок…") : (UiLanguage.English ? "Loading trailer…" : "Загрузка трейлера…");
             bool Current() => !ct.IsCancellationRequested && session == _videoLoadGen &&
                 id == GetSelectedGameAppId() && VideoVisible;
             try
@@ -1166,7 +1169,7 @@ namespace AchievementLauncher
                 if (!Current()) return;
                 LogCrash(ex);
                 if (view.CoreWebView2 != null) RecoverVideo(session);
-                else VideoStatusText.Text = "Плеер недоступен. Проверьте WebView2.";
+                else VideoStatusText.Text = (UiLanguage.English ? "Player unavailable. Check WebView2." : "Плеер недоступен. Проверьте WebView2.");
             }
         }
 
@@ -1220,7 +1223,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 LogCrash(ex);
                 _discussionsWebViewReady = false;
                 if (!DiscussionsCurrent(appId)) return;
-                ShowToast("Встроенные обсуждения недоступны, открываю в браузере", isError: true);
+                ShowToast((UiLanguage.English ? "Opening discussions in the browser." : "Встроенные обсуждения недоступны, открываю в браузере"), isError: true);
                 OpenSteamOrWebUrl(_settings.OpenLinksInSteam ? $"steam://openurl/{url}" : url);
             }
             finally
@@ -1452,7 +1455,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             var selected = GetSelectedAchievements();
             if (selected.Count == 0)
             {
-                ShowToast("Выделите строки достижений или нажмите «Выбрать видимые»", isError: true);
+                ShowToast((UiLanguage.English ? "Select achievements or click Select visible" : "Выделите строки достижений или нажмите «Выбрать видимые»"), isError: true);
                 return;
             }
             _isSyncingAchievements = true;
@@ -1513,7 +1516,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             catch (Exception ex)
             {
                 LogCrash(ex);
-                MessageBox.Show($"Не удалось открыть ссылку: {ex.Message}");
+                MessageBox.Show((UiLanguage.English ? $"Could not open link: {ex.Message}" : $"Не удалось открыть ссылку: {ex.Message}"));
             }
         }
 
@@ -1527,7 +1530,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 _licenseCache[appId] = check;
                 return check;
             }
-            catch (Exception ex) { LogCrash(ex); return new LicenseCheckResult(true, "Проверка пропущена"); }
+            catch (Exception ex) { LogCrash(ex); return new LicenseCheckResult(true, (UiLanguage.English ? "Check skipped" : "Проверка пропущена")); }
         }
 
         private static void ApplyLicenseToGame(SteamGame game, LicenseCheckResult result)
@@ -1550,16 +1553,16 @@ private async Task OpenDiscussionsInsideAreaAsync()
                         _currentGame.IsFromOtherAccount = true;
                         RefreshGamesListPreservingView();
                         _currentGameHasLicense = true;
-                        ApplyLicenseToGame(_currentGame, new LicenseCheckResult(true, "Доступ через семейную библиотеку Steam"));
-                        _licenseCache[appId] = new LicenseCheckResult(true, "Доступ через семейную библиотеку Steam");
+                        ApplyLicenseToGame(_currentGame, new LicenseCheckResult(true, (UiLanguage.English ? "Steam Family access" : "Доступ через семейную библиотеку Steam")));
+                        _licenseCache[appId] = new LicenseCheckResult(true, (UiLanguage.English ? "Steam Family access" : "Доступ через семейную библиотеку Steam"));
                         return;
                     }
                     if (session.Initial.Subscribed)
                     {
                         _currentGame.IsFromOtherAccount = false;
                         _currentGameHasLicense = true;
-                        ApplyLicenseToGame(_currentGame, new LicenseCheckResult(true, "Лицензия подтверждена Steam"));
-                        _licenseCache[appId] = new LicenseCheckResult(true, "Лицензия подтверждена Steam");
+                        ApplyLicenseToGame(_currentGame, new LicenseCheckResult(true, (UiLanguage.English ? "Steam license verified" : "Лицензия подтверждена Steam")));
+                        _licenseCache[appId] = new LicenseCheckResult(true, (UiLanguage.English ? "Steam license verified" : "Лицензия подтверждена Steam"));
                         return;
                     }
                 }
@@ -1578,8 +1581,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
             UpdateConnectionButtonsState();
             if (!_currentGameHasLicense)
             {
-                if (StatusText != null) StatusText.Text = "Нельзя запустить: на текущем аккаунте нет лицензии этой игры.";
-                ShowToast("Нельзя запустить: нет лицензии", isError: true);
+                if (StatusText != null) StatusText.Text = (UiLanguage.English ? "No game license on this account." : "Нельзя запустить: на текущем аккаунте нет лицензии этой игры.");
+                ShowToast((UiLanguage.English ? "No license to launch" : "Нельзя запустить: нет лицензии"), isError: true);
                 return;
             }
             if (_manualStopId == _currentGame.AppId) _manualStopId = 0;
@@ -1619,17 +1622,17 @@ private async Task OpenDiscussionsInsideAreaAsync()
             else _currentGameHasLicense = true;
 
             bool canLaunch = hasGame && _currentGameHasLicense;
-            string launchLabel = !hasGame || _currentGameHasLicense ? "Запустить игру" : "Нельзя запустить";
+            string launchLabel = !hasGame || _currentGameHasLicense ? (UiLanguage.English ? "Launch game" : "Запустить игру") : (UiLanguage.English ? "Cannot launch" : "Нельзя запустить");
 
             TabVideos.IsEnabled = TabGameInfo.IsEnabled = CoverSlot.IsEnabled = hasGame;
             BtnSelection.IsEnabled = BtnLockAll.IsEnabled = BtnUnlockAll.IsEnabled = isConnected;
             if (FindName("BtnConnectGame") is Button connectBtn)
             {
                 connectBtn.IsEnabled = hasGame && !_disconnecting;
-                connectBtn.Content = _isConnectingSteam ? "Отменить" : (isConnected ? "Отключиться" : "Подключиться");
+                connectBtn.Content = _isConnectingSteam ? (UiLanguage.English ? "Cancel" : "Отменить") : (isConnected ? (UiLanguage.English ? "Disconnect" : "Отключиться") : (UiLanguage.English ? "Connect" : "Подключиться"));
             }
             if (FindName("BtnLaunchManual") is Button launchBtn) { launchBtn.IsEnabled = canLaunch && !_disconnecting; launchBtn.Content = launchLabel; }
-            if (hasGame && !_currentGameHasLicense && StatusText != null) StatusText.Text = "Нельзя запустить: нет лицензии на текущем аккаунте.";
+            if (hasGame && !_currentGameHasLicense && StatusText != null) StatusText.Text = (UiLanguage.English ? "No license on the current account." : "Нельзя запустить: нет лицензии на текущем аккаунте.");
             RefreshProgress();
         }
 
@@ -1848,7 +1851,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (id == 0 || session.AppId != id) return;
                 if (!session.Alive)
                 {
-                    await DisconnectFromGameAsync("Steam завершил сеанс.", false, target: session);
+                    await DisconnectFromGameAsync((UiLanguage.English ? "Steam ended the session." : "Steam завершил сеанс."), false, target: session);
                     return;
                 }
                 string? directory = _monitoredGameInstallDirectory;
@@ -1859,7 +1862,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (running) { _gameProcessWasSeen = true; return; }
                 // A manual SAM session without a running game is intentional.
                 if (_gameProcessWasSeen)
-                    await DisconnectFromGameAsync("Игра закрыта. Сеанс Steam завершён.", false, target: session);
+                    await DisconnectFromGameAsync((UiLanguage.English ? "Game closed. Steam session ended." : "Игра закрыта. Сеанс Steam завершён."), false, target: session);
             }
             catch (Exception ex) { LogCrash(ex); }
             finally { _isCheckingGameProcesses = false; }
@@ -1871,7 +1874,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _ = Dispatcher.InvokeAsync(async () =>
             {
                 if (!_closing && _session == session)
-                    await DisconnectFromGameAsync("Steam завершил сеанс. Лаунчер остаётся открыт.", false, target: session);
+                    await DisconnectFromGameAsync((UiLanguage.English ? "Steam ended the session. The launcher is still open." : "Steam завершил сеанс. Лаунчер остаётся открыт."), false, target: session);
             });
         }
 
@@ -1886,8 +1889,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 var ids = string.IsNullOrWhiteSpace(directory) ? new List<int>() :
                     await Task.Run(() => GetGameProcessIds(directory));
                 if (_closing || _session != session || _currentGame?.AppId != appId) return;
-                if (ids.Count > 0 && MessageBox.Show($"Закрыть игру «{gameName}» и отключиться от Steamworks? Сначала сохраните прогресс.",
-                    "Отключение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                if (ids.Count > 0 && MessageBox.Show((UiLanguage.English ? $"Close {gameName} and disconnect from Steamworks? Save your progress first." : $"Закрыть игру «{gameName}» и отключиться от Steamworks? Сначала сохраните прогресс."),
+                    (UiLanguage.English ? "Disconnect" : "Отключение"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
                 if (_closing || _session != session) return;
                 SuppressAutoConnect(appId);
                 foreach (int pid in ids)
@@ -1904,7 +1907,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     catch (InvalidOperationException) { }
                     catch (Exception ex) { LogCrash(ex); }
                 }
-                await DisconnectFromGameAsync("Сеанс Steam завершён.", target: session);
+                await DisconnectFromGameAsync((UiLanguage.English ? "Steam session ended." : "Сеанс Steam завершён."), target: session);
                 if (ids.Count > 0 && _currentGame?.AppId == appId && !_closing)
                 {
                     await Task.Delay(1500);
@@ -1912,8 +1915,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     if (!_closing && _currentGame?.AppId == appId && _session == null)
                     {
                         _currentGame.IsRunning = running;
-                        StatusText.Text = running ? "Лаунчер отключён. Игра ещё работает. Подтвердите выход в игре или остановите её в Steam."
-                            : "Игра закрыта. Сеанс Steam завершён.";
+                        StatusText.Text = running ? (UiLanguage.English ? "Disconnected. The game is still running. Confirm exit in the game or stop it in Steam." : "Лаунчер отключён. Игра ещё работает. Подтвердите выход в игре или остановите её в Steam.")
+                            : (UiLanguage.English ? "Game closed. Steam session ended." : "Игра закрыта. Сеанс Steam завершён.");
                     }
                 }
             }
@@ -1953,7 +1956,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 await EndSessionLockedAsync(target);
                 if (_closing || _currentGame?.AppId != target.AppId) return;
                 if (!string.IsNullOrWhiteSpace(reasonStatus)) StatusText.Text = reasonStatus;
-                if (showToast) ShowToast("Сеанс Steam завершён");
+                if (showToast) ShowToast((UiLanguage.English ? "Steam session ended" : "Сеанс Steam завершён"));
             }
             catch (Exception ex) { LogCrash(ex); }
             finally { _steamLock.Release(); }
@@ -1970,7 +1973,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 Interlocked.Increment(ref _connectGeneration);
                 _isConnectingSteam = false;
                 UpdateConnectionButtonsState();
-                if (StatusText != null) StatusText.Text = "Подключение отменено.";
+                if (StatusText != null) StatusText.Text = (UiLanguage.English ? "Connection cancelled." : "Подключение отменено.");
                 if (_achievements.Count == 0)
                     await LoadAchievementsFallbackPreviewAsync(_currentGame.AppId);
                 return;
@@ -2058,7 +2061,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             SetBrushResource("ScrollThumbDragBrush", palette.ScrollThumbDrag);
 
             if (ThemeHintText != null)
-                ThemeHintText.Text = isAuto ? $"По сезону: сейчас {palette.Label.ToLowerInvariant()}" : $"Активна тема: {palette.Label}";
+                ThemeHintText.Text = isAuto ? (UiLanguage.English ? $"Seasonal theme: {UiLanguage.Translate(palette.Label)}" : $"По сезону: сейчас {palette.Label.ToLowerInvariant()}") : (UiLanguage.English ? $"Theme: {UiLanguage.Translate(palette.Label)}" : $"Активна тема: {palette.Label}");
             ApplySeasonEffect(palette.EffectKind);
 
         }
@@ -2196,7 +2199,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 _settings.EffectsFps = NormalizeFps(fps);
                 if (_activeEffectKind != "none" && !_settings.ReducedMotion) ApplySeasonEffect(_activeEffectKind);
-                SaveSettings(); ShowToast($"FPS эффектов: {_settings.EffectsFps}");
+                SaveSettings(); ShowToast((UiLanguage.English ? $"Effects FPS: {_settings.EffectsFps}" : $"FPS эффектов: {_settings.EffectsFps}"));
             }
         }
 
@@ -2205,14 +2208,14 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (_isLoadingSettings || ParticleDensityComboBox?.SelectedItem is not ComboBoxItem item) return;
             _settings.ParticleDensity = item.Tag?.ToString() ?? "medium";
             if (_activeEffectKind != "none" && !_settings.ReducedMotion) RebuildSeasonParticles(_activeEffectKind);
-            SaveSettings(); ShowToast($"Плотность частиц: {item.Content}");
+            SaveSettings(); ShowToast((UiLanguage.English ? $"Particle density: {item.Content}" : $"Плотность частиц: {item.Content}"));
         }
 
         private void BitmapQualityComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_isLoadingSettings || BitmapQualityComboBox?.SelectedItem is not ComboBoxItem item) return;
             _settings.BitmapQuality = item.Tag?.ToString() ?? "high";
-            ApplyBitmapScalingSettings(); SaveSettings(); ShowToast($"Масштабирование: {item.Content}");
+            ApplyBitmapScalingSettings(); SaveSettings(); ShowToast((UiLanguage.English ? $"Image scaling: {item.Content}" : $"Масштабирование: {item.Content}"));
         }
 
         private void ApplyBitmapScalingSettings()
@@ -2228,6 +2231,12 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private void SyncSettingsCheckboxes()
         {
+            UiLanguage.Apply(this, _settings.Language == "en");
+            SelectComboItemByTag(InterfaceLanguage, _settings.Language);
+            SelectComboItemByTag(DescriptionLanguage, _settings.DescriptionLocale);
+            RefreshSortLabel();
+            UpdateEmptyAchievementsOverlay();
+            if (_currentGame != null) RefreshDescription(_currentGame, false);
             _sourceOverride = null;
             SelectComboItemByTag(TrailerSourceBox, _settings.TrailerSource);
             SelectComboItemByTag(GuideSourceBox, _settings.GuideSource);
@@ -2271,7 +2280,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _isLoadingSettings = false;
             SetSidebarOpen(true, animate: false);
             ApplyTheme(); ApplySettingsVisuals(); ApplyBitmapScalingSettings(); RebuildDisplayedAchievements(); SaveSettings();
-            ShowToast("Настройки сброшены по умолчанию");
+            ShowToast((UiLanguage.English ? "Settings restored to defaults" : "Настройки сброшены по умолчанию"));
         }
 
         private void ClearGames_Click(object sender, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
@@ -2317,17 +2326,17 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 bool existing = File.Exists(ProtectedSettingsPath);
                 var loaded = PrivacyStorageService.LoadProtectedJson<AppSettings>(ProtectedSettingsPath);
                 if (existing && loaded == null)
-                    throw new InvalidDataException("Профиль не читается.");
+                    throw new InvalidDataException((UiLanguage.English ? "Cannot read profile." : "Профиль не читается."));
                 if (!existing && File.Exists(LegacySettingsPath))
                 {
                     loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllBytes(LegacySettingsPath),
                         new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                        ?? throw new InvalidDataException("Пустые настройки.");
+                        ?? throw new InvalidDataException((UiLanguage.English ? "No settings." : "Пустые настройки."));
                     _settings = loaded;
                     PrivacyStorageService.SaveProtectedJson(ProtectedSettingsPath, loaded);
                     var check = PrivacyStorageService.LoadProtectedJson<AppSettings>(ProtectedSettingsPath);
                     if (check == null || JsonSerializer.Serialize(check) != JsonSerializer.Serialize(loaded))
-                        throw new InvalidDataException("Не удалось проверить сохранённые настройки.");
+                        throw new InvalidDataException((UiLanguage.English ? "Saved settings could not be verified." : "Не удалось проверить сохранённые настройки."));
                 }
                 if (loaded != null)
                 {
@@ -2432,15 +2441,15 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (_isDownloadingUpdate || _preparingUpdate || _isConnectingSteam || _disconnecting ||
                 _steamLock.CurrentCount == 0 || _autoSaveTimer?.IsEnabled == true || _achievements.Any(a => a.HasLocalEdit))
             {
-                ShowToast("Сначала завершите обновление или сохраните изменения Steam.", true);
+                ShowToast((UiLanguage.English ? "Finish updating or save your Steam changes first." : "Сначала завершите обновление или сохраните изменения Steam."), true);
                 return;
             }
             if (System.Windows.MessageBox.Show(this,
-                "Удалить эту копию Achievement Launcher и все её локальные данные?\n\n" +
-                "Настройки, маршруты, история, кэш и данные плеера будут удалены без возможности восстановления. " +
-                "Другие копии лаунчера в этом профиле тоже используют эти данные.\n\n" +
-                "Игры, сохранения и достижения Steam останутся. Продолжить?",
-                "Удалить приложение и данные", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
+                (UiLanguage.English ? "Remove this copy of Achievement Launcher and all its local data?\n\n" : "Удалить эту копию Achievement Launcher и все её локальные данные?\n\n") +
+                (UiLanguage.English ? "Settings, routes, history, cache and player data will be permanently deleted. " : "Настройки, маршруты, история, кэш и данные плеера будут удалены без возможности восстановления. ") +
+                (UiLanguage.English ? "Other copies in this Windows profile also use this data.\n\n" : "Другие копии лаунчера в этом профиле тоже используют эти данные.\n\n") +
+                (UiLanguage.English ? "Steam games, saves and achievements will remain. Continue?" : "Игры, сохранения и достижения Steam останутся. Продолжить?"),
+                (UiLanguage.English ? "Remove app and data" : "Удалить приложение и данные"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No)
                 != MessageBoxResult.Yes) return;
             _removing = true;
             _updateCts?.Cancel();
@@ -2456,7 +2465,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 _removing = false;
                 IsEnabled = true;
                 LogCrash(ex);
-                ShowToast("Не удалось начать удаление. " + ex.Message, true);
+                ShowToast((UiLanguage.English ? "Could not start removal. " : "Не удалось начать удаление. ") + ex.Message, true);
             }
         }
 
@@ -2471,7 +2480,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             ContentRendered -= StartupMaintenance;
             if (!_profileValid)
             {
-                UpdateStatusText.Text = "Не удалось прочитать или перенести настройки. Исходные файлы сохранены. Запись настроек и автообновление приостановлены.";
+                UpdateStatusText.Text = (UiLanguage.English ? "Could not read or migrate settings. The originals are safe. Saving and automatic updates are paused." : "Не удалось прочитать или перенести настройки. Исходные файлы сохранены. Запись настроек и автообновление приостановлены.");
                 ShowToast(UpdateStatusText.Text, true);
                 return;
             }
@@ -2494,7 +2503,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 {
                     if (_closing) return;
                     LogCrash(ex);
-                    UpdateStatusText.Text = "Старая установка сохранена. Повторите запуск установщика для её удаления.";
+                    UpdateStatusText.Text = (UiLanguage.English ? "The previous installation was kept. Run setup again to remove it." : "Старая установка сохранена. Повторите запуск установщика для её удаления.");
                     ShowToast(UpdateStatusText.Text, true);
                 }
                 return;
@@ -2511,7 +2520,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (_isDownloadingUpdate)
             {
                 _updateCts?.Cancel();
-                if (UpdateStatusText != null) UpdateStatusText.Text = "Отмена загрузки...";
+                if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? "Cancelling download…" : "Отмена загрузки...");
                 return;
             }
 
@@ -2523,7 +2532,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             var btn = BtnCheckUpdates;
             if (btn != null) btn.IsEnabled = false;
-            if (UpdateStatusText != null) UpdateStatusText.Text = "Проверка обновлений...";
+            if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? "Checking for updates…" : "Проверка обновлений...");
 
             try
             {
@@ -2531,13 +2540,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (_closing || ct.IsCancellationRequested || _updateCts?.Token != ct) return;
                 if (!info.HasUpdate)
                 {
-                    if (UpdateStatusText != null) UpdateStatusText.Text = $"Актуальная версия ({info.CurrentVersion})";
-                    if (!automatic) ShowToast($"Установлена актуальная версия {info.CurrentVersion}");
+                    if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? $"Up to date ({info.CurrentVersion})" : $"Актуальная версия ({info.CurrentVersion})");
+                    if (!automatic) ShowToast((UiLanguage.English ? $"You have the latest version {info.CurrentVersion}" : $"Установлена актуальная версия {info.CurrentVersion}"));
                     return;
                 }
 
                 _pendingUpdateInfo = info;
-                if (UpdateStatusText != null) UpdateStatusText.Text = $"Доступна {info.LatestVersion}";
+                if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? $"Version {info.LatestVersion} is available" : $"Доступна {info.LatestVersion}");
 
                 if (automatic && !CanAutoUpdate()) return;
                 if (UpdateCurrentVersionText != null) UpdateCurrentVersionText.Text = info.CurrentVersion;
@@ -2545,7 +2554,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (UpdateReleaseNotesText != null)
                 {
                     UpdateReleaseNotesText.Text = string.IsNullOrWhiteSpace(info.ReleaseNotes)
-                        ? "Улучшения стабильности и исправления ошибок."
+                        ? (UiLanguage.English ? "Stability improvements and bug fixes." : "Улучшения стабильности и исправления ошибок.")
                         : info.ReleaseNotes.Trim();
                 }
 
@@ -2559,24 +2568,24 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                if (UpdateStatusText != null) UpdateStatusText.Text = "Истекло время проверки GitHub";
+                if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? "GitHub check timed out" : "Истекло время проверки GitHub");
             }
             catch (OperationCanceledException)
             {
-                if (UpdateStatusText != null) UpdateStatusText.Text = "Проверка отменена";
-                ShowToast("Проверка обновлений отменена");
+                if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? "Check cancelled" : "Проверка отменена");
+                ShowToast((UiLanguage.English ? "Update check cancelled" : "Проверка обновлений отменена"));
             }
             catch (HttpRequestException ex)
             {
                 LogCrash(ex);
-                if (UpdateStatusText != null) UpdateStatusText.Text = "Ошибка сети при проверке GitHub";
-                if (!automatic) ShowToast("Не удалось связаться с GitHub Releases", isError: true);
+                if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? "Network error checking GitHub" : "Ошибка сети при проверке GitHub");
+                if (!automatic) ShowToast((UiLanguage.English ? "Could not reach GitHub Releases" : "Не удалось связаться с GitHub Releases"), isError: true);
             }
             catch (Exception ex)
             {
                 LogCrash(ex);
-                if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}";
-                if (!automatic) ShowToast($"Ошибка обновления: {ex.Message}", isError: true);
+                if (UpdateStatusText != null) UpdateStatusText.Text = (UiLanguage.English ? $"Error: {ex.Message}" : $"Ошибка: {ex.Message}");
+                if (!automatic) ShowToast((UiLanguage.English ? $"Update error: {ex.Message}" : $"Ошибка обновления: {ex.Message}"), isError: true);
             }
             finally
             {
@@ -2591,12 +2600,12 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (UpdateProgressPanel != null) UpdateProgressPanel.Visibility = Visibility.Collapsed;
             if (UpdateProgressBar != null) UpdateProgressBar.Value = 0;
             if (UpdateProgressPercentText != null) UpdateProgressPercentText.Text = "0%";
-            if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Скачивание обновления…";
+            if (UpdateProgressLabel != null) UpdateProgressLabel.Text = (UiLanguage.English ? "Downloading update…" : "Скачивание обновления…");
             if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = _pendingUpdateInfo?.Portable == true
-                ? "Файлы будут заменены в этой папке. Лаунчер перезапустится сам."
-                : "Лаунчер сам заменит файлы и перезапустится.";
-            if (BtnUpdateLater != null) { BtnUpdateLater.Content = "Позже"; BtnUpdateLater.IsEnabled = true; }
-            if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = "Обновить сейчас"; BtnInstallUpdate.IsEnabled = true; }
+                ? (UiLanguage.English ? "Files will be replaced in this folder. The launcher will restart automatically." : "Файлы будут заменены в этой папке. Лаунчер перезапустится сам.")
+                : (UiLanguage.English ? "The launcher will replace files and restart automatically." : "Лаунчер сам заменит файлы и перезапустится.");
+            if (BtnUpdateLater != null) { BtnUpdateLater.Content = (UiLanguage.English ? "Later" : "Позже"); BtnUpdateLater.IsEnabled = true; }
+            if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = (UiLanguage.English ? "Update now" : "Обновить сейчас"); BtnInstallUpdate.IsEnabled = true; }
             if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = true;
         }
 
@@ -2610,11 +2619,11 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _updateCts?.Cancel(); _updateCts?.Dispose(); _updateCts = new CancellationTokenSource(); var ct = _updateCts.Token;
             _isDownloadingUpdate = true;
             if (UpdateProgressPanel != null) UpdateProgressPanel.Visibility = Visibility.Visible;
-            if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = $"Загружаю версию {latestVersion}...";
-            if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = "Скачивание..."; BtnInstallUpdate.IsEnabled = false; }
-            if (BtnUpdateLater != null) BtnUpdateLater.Content = "Отменить";
+            if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = (UiLanguage.English ? $"Downloading version {latestVersion}…" : $"Загружаю версию {latestVersion}...");
+            if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = (UiLanguage.English ? "Downloading…" : "Скачивание..."); BtnInstallUpdate.IsEnabled = false; }
+            if (BtnUpdateLater != null) BtnUpdateLater.Content = (UiLanguage.English ? "Cancel" : "Отменить");
             if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = false;
-            if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Отменить"; BtnCheckUpdates.IsEnabled = true; }
+            if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = (UiLanguage.English ? "Cancel" : "Отменить"); BtnCheckUpdates.IsEnabled = true; }
             string? package = null;
             bool handedOff = false;
             try
@@ -2624,20 +2633,20 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     if (!_isDownloadingUpdate || _preparingUpdate || ct.IsCancellationRequested || _updateCts?.Token != ct) return;
                     UpdateProgressBar.Value = pct;
                     UpdateProgressPercentText.Text = $"{pct}%";
-                    UpdateStatusText.Text = $"Скачивание {latestVersion}: {pct}%";
+                    UpdateStatusText.Text = (UiLanguage.English ? $"Downloading {latestVersion}: {pct}%" : $"Скачивание {latestVersion}: {pct}%");
                 });
                 package = await _updateService.DownloadPackageAsync(pending, progress, ct);
                 ct.ThrowIfCancellationRequested();
                 if ((automatic && !CanAutoUpdate()) || _isConnectingSteam || _disconnecting || _steamLock.CurrentCount == 0 ||
                     _autoSaveTimer?.IsEnabled == true || (IsSteamConnectedToCurrentGame() && _achievements.Any(a => a.HasLocalEdit)))
-                    throw new InvalidOperationException("Дождитесь сохранения изменений Steam и повторите обновление.");
+                    throw new InvalidOperationException((UiLanguage.English ? "Wait for Steam to save changes and retry." : "Дождитесь сохранения изменений Steam и повторите обновление."));
                 _preparingUpdate = true;
                 if (BtnUpdateLater != null) BtnUpdateLater.IsEnabled = false;
                 if (BtnCheckUpdates != null) BtnCheckUpdates.IsEnabled = false;
                 UpdateProgressBar.Value = 100;
                 UpdateProgressPercentText.Text = "100%";
-                UpdateProgressLabel.Text = "Проверка файлов…";
-                if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = "Подготовка к автоматическому перезапуску…";
+                UpdateProgressLabel.Text = (UiLanguage.English ? "Verifying files…" : "Проверка файлов…");
+                if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = (UiLanguage.English ? "Preparing to restart automatically…" : "Подготовка к автоматическому перезапуску…");
                 await GitHubUpdateService.StartUpdateAsync(package, pending, ct);
                 handedOff = true;
                 _preparingUpdate = false;
@@ -2645,28 +2654,28 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
             catch (OperationCanceledException)
             {
-                UpdateStatusText.Text = ct.IsCancellationRequested ? "Загрузка отменена" : "Истекло время загрузки. Повторите попытку.";
+                UpdateStatusText.Text = ct.IsCancellationRequested ? (UiLanguage.English ? "Download cancelled" : "Загрузка отменена") : (UiLanguage.English ? "Download timed out. Try again." : "Истекло время загрузки. Повторите попытку.");
                 ResetUpdateModalState();
             }
             catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
-                UpdateStatusText.Text = "Обновление отменено";
+                UpdateStatusText.Text = (UiLanguage.English ? "Update cancelled" : "Обновление отменено");
                 ResetUpdateModalState();
             }
             catch (Exception ex)
             {
                 LogCrash(ex);
-                UpdateStatusText.Text = "Не удалось обновить приложение";
+                UpdateStatusText.Text = (UiLanguage.English ? "Update failed" : "Не удалось обновить приложение");
                 ResetUpdateModalState();
                 if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = ex.Message;
-                ShowToast($"Ошибка обновления: {ex.Message}", isError: true);
+                ShowToast((UiLanguage.English ? $"Update error: {ex.Message}" : $"Ошибка обновления: {ex.Message}"), isError: true);
             }
             finally
             {
                 _preparingUpdate = false;
                 _isDownloadingUpdate = false;
                 if (!handedOff && package != null) GitHubUpdateService.CleanPackage(new DirectoryInfo(System.IO.Path.GetDirectoryName(package)!).Name);
-                if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Проверить"; BtnCheckUpdates.IsEnabled = true; }
+                if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = (UiLanguage.English ? "Check now" : "Проверить"); BtnCheckUpdates.IsEnabled = true; }
                 _updateCts?.Dispose();
                 _updateCts = null;
             }
@@ -2717,10 +2726,10 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     _ = LoadAchievementIconsAsync(_lastSelectedAppId, _achievements.ToList(), ct);
 
                 if (StatusText != null)
-                    StatusText.Text = failedCount == 0 ? $"Кеш иконок очищен (удалено файлов: {deletedCount})." : $"Кеш очищен частично: удалено {deletedCount}, занято {failedCount}.";
-                ShowToast(failedCount == 0 ? $"Кеш иконок очищен ({deletedCount})" : $"Удалено {deletedCount}, занято {failedCount}", isError: failedCount > 0);
+                    StatusText.Text = failedCount == 0 ? (UiLanguage.English ? $"Cleared icon cache ({deletedCount} files)." : $"Кеш иконок очищен (удалено файлов: {deletedCount}).") : (UiLanguage.English ? $"Partly cleared: {deletedCount} deleted, {failedCount} in use." : $"Кеш очищен частично: удалено {deletedCount}, занято {failedCount}.");
+                ShowToast(failedCount == 0 ? (UiLanguage.English ? $"Icon cache cleared ({deletedCount})" : $"Кеш иконок очищен ({deletedCount})") : (UiLanguage.English ? $"Deleted {deletedCount}, in use {failedCount}" : $"Удалено {deletedCount}, занято {failedCount}"), isError: failedCount > 0);
             }
-            catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = $"Ошибка очистки кеша: {ex.Message}"; ShowToast($"Ошибка очистки кеша: {ex.Message}", isError: true); }
+            catch (Exception ex) { LogCrash(ex); if (StatusText != null) StatusText.Text = (UiLanguage.English ? $"Cache error: {ex.Message}" : $"Ошибка очистки кеша: {ex.Message}"); ShowToast((UiLanguage.English ? $"Cache error: {ex.Message}" : $"Ошибка очистки кеша: {ex.Message}"), isError: true); }
             finally { if (btn != null) btn.IsEnabled = true; }
         }
 
@@ -2783,7 +2792,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private string BuildLibrarySummaryText()
         {
             int found = _allGames.Count;
-            return $"В библиотеке Steam · {found}";
+            return (UiLanguage.English ? $"Steam library · {found}" : $"В библиотеке Steam · {found}");
         }
 
         internal void BindLibrary(List<SteamGame> games)
@@ -2796,7 +2805,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private async void LoadGames()
         {
             if (LibraryStatusText != null)
-                LibraryStatusText.Text = "Поиск игр Steam…";
+                LibraryStatusText.Text = (UiLanguage.English ? "Finding Steam games…" : "Поиск игр Steam…");
 
             List<SteamGame> rawGames;
             try
@@ -2809,13 +2818,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (LibraryStatusText != null)
                     LibraryStatusText.Text = _allGames.Count > 0
                         ? BuildLibrarySummaryText()
-                        : string.IsNullOrEmpty(SteamGameLoader.GetSteamPath()) ? "Steam не найден. Запустите Steam и откройте лаунчер заново." : "В локальной библиотеке Steam игр не найдено.";
+                        : string.IsNullOrEmpty(SteamGameLoader.GetSteamPath()) ? (UiLanguage.English ? "Steam not found. Start Steam and reopen the launcher." : "Steam не найден. Запустите Steam и откройте лаунчер заново.") : (UiLanguage.English ? "No games in the local Steam library." : "В локальной библиотеке Steam игр не найдено.");
             }
             catch (Exception ex)
             {
                 LogCrash(ex);
                 if (LibraryStatusText != null)
-                    LibraryStatusText.Text = $"Ошибка поиска игр: {ex.Message}";
+                    LibraryStatusText.Text = (UiLanguage.English ? $"Could not load library: {ex.Message}" : $"Ошибка поиска игр: {ex.Message}");
                 return;
             }
 
@@ -2875,7 +2884,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                         refresh.Restart();
                         RefreshGamesListPreservingView();
                         if (LibraryStatusText != null)
-                            LibraryStatusText.Text = $"Поиск игр: {completed}/{pending.Count}\nНайдено: {_allGames.Count} · Демо: {_allGames.Count(g => g.IsDemo)}";
+                            LibraryStatusText.Text = (UiLanguage.English ? $"Scanning: {completed}/{pending.Count}\nGames: {_allGames.Count} · Demos: {_allGames.Count(g => g.IsDemo)}" : $"Поиск игр: {completed}/{pending.Count}\nНайдено: {_allGames.Count} · Демо: {_allGames.Count(g => g.IsDemo)}");
                     }, DispatcherPriority.Background);
                 }
                 catch (OperationCanceledException) { }
@@ -2905,13 +2914,18 @@ private async Task OpenDiscussionsInsideAreaAsync()
             FindVisualChild<ScrollViewer>(GamesList)?.ScrollToTop();
         }
 
+        private void RefreshSortLabel()
+        {
+            SortFlip.ScaleY = _descending ? -1 : 1;
+            var order = _descending ? (UiLanguage.English ? "Sorted Z to A" : "Сортировка от Я до А") : (UiLanguage.English ? "Sort A to Z" : "Сортировка от А до Я");
+            SortLibrary.ToolTip = order + (UiLanguage.English ? ". Click to reverse." : ". Нажмите для обратного порядка.");
+            System.Windows.Automation.AutomationProperties.SetName(SortLibrary, order);
+        }
+
         private void SortLibrary_Click(object sender, RoutedEventArgs e)
         {
             _descending = !_descending;
-            SortFlip.ScaleY = _descending ? -1 : 1;
-            var order = _descending ? "Сортировка от Я до А" : "Сортировка от А до Я";
-            SortLibrary.ToolTip = order + ". Нажмите для обратного порядка.";
-            System.Windows.Automation.AutomationProperties.SetName(SortLibrary, order);
+            RefreshSortLabel();
             ApplyGamesFilter();
             FindVisualChild<ScrollViewer>(GamesList)?.ScrollToTop();
         }
@@ -2932,7 +2946,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             CountDemos.Text = _allGames.Count(g => LibrarySections.Includes(g, Shelf.Demos)).ToString();
             CountOther.Text = (_allGames.Count(g => LibrarySections.Includes(g, Shelf.Other)) + total - _allGames.Count).ToString();
             LibraryEmpty.Visibility = list.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            LibraryEmptyText.Text = query.Length > 0 ? "Игр по запросу нет" : "В этом разделе пока нет игр";
+            LibraryEmptyText.Text = query.Length > 0 ? (UiLanguage.English ? "No games match this search" : "Игр по запросу нет") : (UiLanguage.English ? "No games in this section" : "В этом разделе пока нет игр");
             if (GamesList.ItemsSource is not List<object> current || !current.SequenceEqual(list))
             {
                 GamesList.ItemsSource = list;
@@ -3237,7 +3251,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 List<AchievementItem> items;
                 if (needsXmlMetadata)
                 {
-                    if (StatusText != null) StatusText.Text = "Загрузка названий и описаний из Steam Community...";
+                    if (StatusText != null) StatusText.Text = (UiLanguage.English ? "Loading titles and descriptions from Steam Community…" : "Загрузка названий и описаний из Steam Community...");
                     var xmlItems = await FetchPublicAchievementsFromXmlAsync(appId, manifest, ct);
                     if (ct.IsCancellationRequested || _lastSelectedAppId != appId || IsSteamConnectedToCurrentGame()) return;
 
@@ -3261,7 +3275,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     {
                         ClearAchievementsList();
                         UpdateEmptyAchievementsOverlay(requiresLaunchToView: true);
-                    if (StatusText != null) StatusText.Text = "Публичный список недоступен.";
+                    if (StatusText != null) StatusText.Text = (UiLanguage.English ? "Public list unavailable." : "Публичный список недоступен.");
                         return;
                     }
                 }
@@ -3279,7 +3293,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 }
 
                 ReplaceAchievementsList(items);
-                if (StatusText != null) StatusText.Text = $"Публичные достижения ({_achievements.Count}). Подключитесь, чтобы увидеть свой прогресс.";
+                if (StatusText != null) StatusText.Text = (UiLanguage.English ? $"Public achievements ({_achievements.Count}). Connect to see your progress." : $"Публичные достижения ({_achievements.Count}). Подключитесь, чтобы увидеть свой прогресс.");
 
                 _ = LoadAchievementIconsAsync(appId, _achievements.ToList(), ct);
                 _ = LoadRarityForCurrentAchievementsAsync(appId, ct);
@@ -3417,7 +3431,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (!string.IsNullOrEmpty(game.Developer)) meta += game.Developer;
             if (!string.IsNullOrEmpty(game.ReleaseDate)) meta += (meta.Length > 0 ? "  •  " : "") + game.ReleaseDate;
             if (GameMetaText != null) GameMetaText.Text = meta;
-            if (GameDescriptionText != null) GameDescriptionText.Text = !string.IsNullOrWhiteSpace(game.ShortDescription) ? game.ShortDescription : (isLoading ? "Загрузка описания..." : "Описание недоступно.");
+            if (GameDescriptionText != null) RefreshDescription(game, isLoading);
         }
 
         private async Task LoadBannerAsync(SteamGame game)
@@ -3600,7 +3614,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             long generation = ++_connectGeneration;
             _isConnectingSteam = true;
             UpdateConnectionButtonsState();
-            StatusText.Text = "Подключение…";
+            StatusText.Text = (UiLanguage.English ? "Connecting…" : "Подключение…");
             bool Current() => !_closing && generation == _connectGeneration && _lastSelectedAppId == appId && !ct.IsCancellationRequested;
             bool held = false;
             SteamSession? pending = null;
@@ -3614,7 +3628,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 pending = await SteamSession.StartAsync(appId, ct);
                 if (!Current()) return;
                 pending.Exited += SessionExited;
-                if (!pending.Alive) throw new IOException("Steam завершил сеанс.");
+                if (!pending.Alive) throw new IOException((UiLanguage.English ? "Steam ended the session." : "Steam завершил сеанс."));
                 _session = pending;
                 _connectedAppId = _statsReadyAppId = appId;
                 FillAchievementsList(pending.Initial.Items!);
@@ -3631,7 +3645,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             catch (Exception ex)
             {
                 LogCrash(ex);
-                if (Current()) StatusText.Text = $"Подключение не удалось. {ex.Message}";
+                if (Current()) StatusText.Text = (UiLanguage.English ? $"Could not connect. {ex.Message}" : $"Подключение не удалось. {ex.Message}");
             }
             finally
             {
@@ -3721,8 +3735,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (StatusText != null)
             {
                 StatusText.Text = _achievements.Count == 0
-                    ? "У этой игры нет достижений."
-                    : $"Открыто: {unlockedCount} из {_achievements.Count} | Аккаунт: {_session?.Initial.Name}";
+                    ? (UiLanguage.English ? "This game has no achievements." : "У этой игры нет достижений.")
+                    : (UiLanguage.English ? $"Unlocked: {unlockedCount} of {_achievements.Count} · Account: {_session?.Initial.Name}" : $"Открыто: {unlockedCount} из {_achievements.Count} | Аккаунт: {_session?.Initial.Name}");
             }
 
             _ = LoadAchievementIconsAsync(_lastSelectedAppId, _achievements.ToList(), _iconCts?.Token ?? CancellationToken.None);
@@ -3738,7 +3752,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 RebuildDisplayedAchievements();
             int unlockedNow = _achievements.Count(a => a.IsUnlocked);
             if (StatusText != null)
-                StatusText.Text = IsSteamConnectedToCurrentGame() ? $"Открыто: {unlockedNow} из {_achievements.Count} (автосохранение...)" : "Для сохранения подключитесь к игре.";
+                StatusText.Text = IsSteamConnectedToCurrentGame() ? (UiLanguage.English ? $"Unlocked: {unlockedNow} of {_achievements.Count} (autosaving…)" : $"Открыто: {unlockedNow} из {_achievements.Count} (автосохранение...)") : (UiLanguage.English ? "Connect to the game to save." : "Для сохранения подключитесь к игре.");
             if (IsSteamConnectedToCurrentGame()) ScheduleAutoSave(appId);
         }
 
@@ -3805,12 +3819,12 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 RebuildDisplayedAchievements();
                 if (!_achievements.Any(a => a.HasLocalEdit)) RecordProgress();
                 int count = fresh.Values.Count(a => a.State);
-                StatusText.Text = $"Открыто {count} из {fresh.Count} · {session.Initial.Name}";
-                if (notify) ShowToast(reset ? $"После сброса открыто {count} из {fresh.Count}" : $"Сохранено в Steam ({count}/{fresh.Count})");
+                StatusText.Text = (UiLanguage.English ? $"Unlocked {count} of {fresh.Count} · {session.Initial.Name}" : $"Открыто {count} из {fresh.Count} · {session.Initial.Name}");
+                if (notify) ShowToast(reset ? (UiLanguage.English ? $"Unlocked after reset: {count} of {fresh.Count}" : $"После сброса открыто {count} из {fresh.Count}") : (UiLanguage.English ? $"Saved to Steam ({count}/{fresh.Count})" : $"Сохранено в Steam ({count}/{fresh.Count})"));
             }
             catch (Exception ex)
             {
-                if (Current()) { LogCrash(ex); StatusText.Text = $"Не удалось сохранить. {ex.Message}"; }
+                if (Current()) { LogCrash(ex); StatusText.Text = (UiLanguage.English ? $"Could not save. {ex.Message}" : $"Не удалось сохранить. {ex.Message}"); }
             }
             finally { _steamLock.Release(); }
         }
@@ -4536,7 +4550,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         {
             if (_achievements.Count == 0)
             {
-                ShowToast("Сначала загрузите достижения игры.", isError: true);
+                ShowToast((UiLanguage.English ? "Load game achievements first." : "Сначала загрузите достижения игры."), isError: true);
                 return;
             }
 
@@ -4558,12 +4572,12 @@ private async Task OpenDiscussionsInsideAreaAsync()
             var currentGame = _currentGame;
             if (currentGame == null || !IsSteamConnectedToCurrentGame())
             {
-                MessageBox.Show("Сначала подключитесь к выбранной игре через кнопку «Подключиться».");
+                MessageBox.Show((UiLanguage.English ? "Click Connect to connect to the selected game first." : "Сначала подключитесь к выбранной игре через кнопку «Подключиться»."));
                 return;
             }
 
             uint expectedAppId = currentGame.AppId;
-            if (_settings.ConfirmBulkActions && MessageBox.Show($"Сбросить все достижения для «{currentGame.Name}»?", "Подтверждение", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+            if (_settings.ConfirmBulkActions && MessageBox.Show((UiLanguage.English ? $"Reset all achievements for {currentGame.Name}?" : $"Сбросить все достижения для «{currentGame.Name}»?"), (UiLanguage.English ? "Confirm" : "Подтверждение"), MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
 
             _autoSaveTimer?.Stop();
             await SaveChangesAsync(expectedAppId, reset: true, notify: true);
@@ -4574,7 +4588,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             var currentGame = _currentGame;
             if (currentGame == null || !IsSteamConnectedToCurrentGame())
             {
-                MessageBox.Show("Сначала подключитесь к выбранной игре через кнопку «Подключиться».");
+                MessageBox.Show((UiLanguage.English ? "Click Connect to connect to the selected game first." : "Сначала подключитесь к выбранной игре через кнопку «Подключиться»."));
                 return;
             }
 
@@ -4616,11 +4630,11 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 AchDetailDescription.Text = !string.IsNullOrWhiteSpace(item.Description)
                     ? item.Description
-                    : "Ищу описание в Steam Community...";
+                    : (UiLanguage.English ? "Looking up description on Steam Community…" : "Ищу описание в Steam Community...");
             }
 
             if (AchDetailStatusText != null)
-                AchDetailStatusText.Text = item.IsUnlocked ? "Открыто" : "Закрыто";
+                AchDetailStatusText.Text = item.IsUnlocked ? (UiLanguage.English ? "Unlocked" : "Открыто") : (UiLanguage.English ? "Locked" : "Закрыто");
 
             if (AchDetailStatusBadge != null && AchDetailStatusText != null)
             {
@@ -4661,11 +4675,11 @@ private async Task OpenDiscussionsInsideAreaAsync()
             string gameName = _currentGame?.Name ?? SelectedGameTitle?.Text ?? string.Empty;
             AchDetailVideosList.ItemsSource = null;
             BtnAchGuideSteam.Tag = null;
-            BtnAchGuideSteam.Content = "Открыть гайд Steam";
+            BtnAchGuideSteam.Content = (UiLanguage.English ? "Open Steam guide" : "Открыть гайд Steam");
             BtnAchGuideSteam.IsEnabled = false;
-            SteamGuideStatus.Text = "Ищу инструкцию по этому достижению…";
+            SteamGuideStatus.Text = (UiLanguage.English ? "Finding a guide for this achievement…" : "Ищу инструкцию по этому достижению…");
             SteamGuideExcerpt.Text = "";
-            VideoGuideStatus.Text = "Ищу видео по этому достижению…";
+            VideoGuideStatus.Text = (UiLanguage.English ? "Finding videos for this achievement…" : "Ищу видео по этому достижению…");
             AchievementDetailOverlay.Visibility = Visibility.Visible;
             bool videos = _settings.GuideSource == "auto";
             GuideVideoCard.Visibility = videos ? Visibility.Visible : Visibility.Collapsed;
@@ -4675,7 +4689,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (GoogleGuides)
             {
                 if (AchDetailDescription != null && string.IsNullOrWhiteSpace(item.Description))
-                    AchDetailDescription.Text = "Откройте Google, чтобы найти условия получения достижения.";
+                    AchDetailDescription.Text = (UiLanguage.English ? "Search Google for the requirements to unlock this achievement." : "Откройте Google, чтобы найти условия получения достижения.");
                 return;
             }
             _ = LoadGuidesAsync(appId, gameName, item, needsDescription, videos, ct);
@@ -4691,7 +4705,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 if (appId == 0 || string.IsNullOrWhiteSpace(game))
                 {
-                    SteamGuideStatus.Text = VideoGuideStatus.Text = "Сначала выберите игру.";
+                    SteamGuideStatus.Text = VideoGuideStatus.Text = (UiLanguage.English ? "Select a game first." : "Сначала выберите игру.");
                     return;
                 }
                 var english = await Task.Run(() => _guides.English(appId, item.Id, ct), ct);
@@ -4711,7 +4725,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     if (string.IsNullOrWhiteSpace(item.Description))
                     {
                         if (!string.IsNullOrWhiteSpace(foundDesc)) item.Description = foundDesc;
-                        AchDetailDescription.Text = string.IsNullOrWhiteSpace(item.Description) ? "В Steam нет описания достижения." : item.Description;
+                        AchDetailDescription.Text = string.IsNullOrWhiteSpace(item.Description) ? (UiLanguage.English ? "Steam has no description for this achievement." : "В Steam нет описания достижения.") : item.Description;
                     }
                 }
                 var names = new[] { item.Name, english.Name }.Where(n => !string.IsNullOrWhiteSpace(n) && n != item.Id)
@@ -4719,7 +4733,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 if (names.Length == 0 && !string.IsNullOrWhiteSpace(item.Name) && !item.Name.Contains('_')) names = [item.Name];
                 if (names.Length == 0)
                 {
-                    SteamGuideStatus.Text = VideoGuideStatus.Text = "Не удалось определить название достижения.";
+                    SteamGuideStatus.Text = VideoGuideStatus.Text = (UiLanguage.English ? "Could not determine the achievement name." : "Не удалось определить название достижения.");
                     return;
                 }
                 var target = new GuideTarget(appId, game, names);
@@ -4730,7 +4744,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             catch (Exception ex)
             {
                 LogCrash(ex);
-                if (Current()) SteamGuideStatus.Text = VideoGuideStatus.Text = "Не удалось загрузить гайды. Повторите поиск.";
+                if (Current()) SteamGuideStatus.Text = VideoGuideStatus.Text = (UiLanguage.English ? "Could not load guides. Try again." : "Не удалось загрузить гайды. Повторите поиск.");
             }
 
             async Task ShowSteamAsync(GuideTarget target)
@@ -4743,20 +4757,20 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     if (!Current()) return;
                     if (hit == null)
                     {
-                        SteamGuideStatus.Text = "Не нашёл отдельного гайда или раздела по этой цели.";
+                        SteamGuideStatus.Text = (UiLanguage.English ? "No matching guide or section found." : "Не нашёл отдельного гайда или раздела по этой цели.");
                         return;
                     }
                     SteamGuideStatus.Text = hit.Title;
-                    SteamGuideExcerpt.Text = (hit.Section.Length == 0 ? "" : "Раздел «" + hit.Section + "»\n") + hit.Excerpt;
+                    SteamGuideExcerpt.Text = (hit.Section.Length == 0 ? "" : (UiLanguage.English ? "Section «" : "Раздел «") + hit.Section + "»\n") + hit.Excerpt;
                     BtnAchGuideSteam.Tag = hit.Url;
                     BtnAchGuideSteam.IsEnabled = true;
-                    BtnAchGuideSteam.Content = hit.Section.Length == 0 ? "Открыть гайд Steam" : "К разделу в Steam";
+                    BtnAchGuideSteam.Content = hit.Section.Length == 0 ? (UiLanguage.English ? "Open Steam guide" : "Открыть гайд Steam") : (UiLanguage.English ? "Open section in Steam" : "К разделу в Steam");
                 }
                 catch (Exception ex)
                 {
                     if (!Current()) return;
                     if (ex is not OperationCanceledException and not HttpRequestException) LogCrash(ex);
-                    SteamGuideStatus.Text = "Steam не ответил. Попробуйте ещё раз позже.";
+                    SteamGuideStatus.Text = (UiLanguage.English ? "Steam did not respond. Try again later." : "Steam не ответил. Попробуйте ещё раз позже.");
                 }
             }
 
@@ -4772,8 +4786,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
                         Title = c.Title, Subtitle = string.IsNullOrWhiteSpace(c.Channel) ? "YouTube" : c.Channel,
                         Url = "https://www.youtube.com/watch?v=" + c.Id
                     }).ToList();
-                    VideoGuideStatus.Text = links.Count == 0 ? "Видео с названием этой игры и достижения не найдены." :
-                        $"Видео по достижению  ·  {links.Count} из 3";
+                    VideoGuideStatus.Text = links.Count == 0 ? (UiLanguage.English ? "No videos match both this game and achievement." : "Видео с названием этой игры и достижения не найдены.") :
+                        (UiLanguage.English ? $"Achievement videos  ·  {links.Count} of 3" : $"Видео по достижению  ·  {links.Count} из 3");
                     AchDetailVideosList.ItemsSource = links;
                     await Task.WhenAll(clips.Select(async (clip, index) =>
                     {
@@ -4789,7 +4803,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 {
                     if (!Current()) return;
                     if (ex is not OperationCanceledException and not HttpRequestException) LogCrash(ex);
-                    VideoGuideStatus.Text = "YouTube не ответил. Попробуйте ещё раз позже.";
+                    VideoGuideStatus.Text = (UiLanguage.English ? "YouTube did not respond. Try again later." : "YouTube не ответил. Попробуйте ещё раз позже.");
                 }
             }
         }
@@ -4937,7 +4951,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                          _toastTimer, _seasonTimer })
                 if (timer != null) Cleanup(timer.Stop);
             _seasonStopwatch.Stop();
-            foreach (var source in new[] { _startupCts, _routeVideoCts, _videoLoadCts, _connectCts, _achDetailCts,
+            foreach (var source in new[] { _startupCts, _routeVideoCts, _translationCts, _videoLoadCts, _connectCts, _achDetailCts,
                          _gameTypeScanCts, _iconCts, _detailsCts, _updateCts })
             {
                 if (source == null) continue;

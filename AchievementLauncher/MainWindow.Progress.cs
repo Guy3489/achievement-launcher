@@ -189,8 +189,8 @@ public partial class MainWindow
         PersonalBar.Visibility = total > 0 ? Visibility.Visible : Visibility.Collapsed;
         PersonalBar.Maximum = Math.Max(1, total);
         PersonalBar.Value = count;
-        PersonalStats.Text = total > 0 ? (connected ? "Открыто" : "Последняя запись") + $"   {count} / {total}  ·  {(double)count / total:P0}" :
-            connected ? "Нет данных о достижениях" : "Подключитесь к игре для загрузки прогресса";
+        PersonalStats.Text = total > 0 ? (connected ? (UiLanguage.English ? "Unlocked" : "Открыто") : (UiLanguage.English ? "Latest record" : "Последняя запись")) + $"   {count} / {total}  ·  {(double)count / total:P0}" :
+            connected ? (UiLanguage.English ? "No achievement data" : "Нет данных о достижениях") : (UiLanguage.English ? "Connect to load your progress" : "Подключитесь к игре для загрузки прогресса");
         HistoryText.Text = samples == null ? "" : string.Join("    ·    ", samples.Take(3).Select(s => $"{s.When:dd.MM HH:mm}   {s.Unlocked}/{s.Total}"));
         HistoryText.ToolTip = samples == null ? null : string.Join("\n", samples.Select(s => $"{s.When:g}   {s.Unlocked}/{s.Total}"));
 
@@ -211,8 +211,8 @@ public partial class MainWindow
         if (same && NextPanel.Visibility != Visibility.Visible) return;
         NextPanel.DataContext = next;
         NextTitle.Text = next.Name;
-        NextReason.Text = next.RarityPercent is double rate ? $"Получили {rate:0.##}% игроков · оценка по редкости" :
-            "Возможная цель · данных о редкости нет";
+        NextReason.Text = next.RarityPercent is double rate ? (UiLanguage.English ? $"Unlocked by {rate:0.##}% of players · estimate by rarity" : $"Получили {rate:0.##}% игроков · оценка по редкости") :
+            (UiLanguage.English ? "Suggested goal · no rarity data" : "Возможная цель · данных о редкости нет");
         if (same) return;
         _shownHint = hint;
         NextPanel.Visibility = Visibility.Visible;

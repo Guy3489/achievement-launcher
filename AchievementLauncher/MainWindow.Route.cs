@@ -64,7 +64,7 @@ public partial class MainWindow
             if (_plans != null) return true;
         }
         catch (Exception ex) { LogCrash(ex); }
-        ShowToast("Не удалось прочитать маршруты. Файл сохранён без изменений.", true);
+        ShowToast((UiLanguage.English ? "Routes could not be read. The original file is untouched." : "Не удалось прочитать маршруты. Файл сохранён без изменений."), true);
         return false;
     }
 
@@ -91,7 +91,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             LogCrash(ex);
-            ShowToast("Маршрут изменён только в памяти. Не удалось записать файл.", true);
+            ShowToast((UiLanguage.English ? "Route updated in memory only. Could not save file." : "Маршрут изменён только в памяти. Не удалось записать файл."), true);
             return false;
         }
     }
@@ -132,17 +132,17 @@ public partial class MainWindow
         var p = ActivePlan;
         GoalTools.Visibility = p == null ? Visibility.Collapsed : Visibility.Visible;
         RouteGoals.ItemsSource = p?.Goals.ToArray();
-        RouteHint.Text = p == null ? "Выберите игру в Steam или добавьте её по названию." :
-            "Укажите свою цель или нажмите «+» у достижения в списке.";
+        RouteHint.Text = p == null ? (UiLanguage.English ? "Choose a Steam game or add one by name." : "Выберите игру в Steam или добавьте её по названию.") :
+            (UiLanguage.English ? "Enter a goal or click + beside an achievement." : "Укажите свою цель или нажмите «+» у достижения в списке.");
         if (p == null) return;
         bool current = p.AppId == _currentGame?.AppId;
         SuggestGoals.Visibility = current ? Visibility.Visible : Visibility.Collapsed;
         int n = p.Goals.Count(g => g.Done);
         GoalProgress.Maximum = Math.Max(1, p.Goals.Count);
         GoalProgress.Value = n;
-        RouteProgress.Text = $"Выполнено   {n} / {p.Goals.Count}";
+        RouteProgress.Text = (UiLanguage.English ? $"Completed   {n} / {p.Goals.Count}" : $"Выполнено   {n} / {p.Goals.Count}");
         if (p.Goals.Count > 0) RouteHint.Text = p.Goals.FirstOrDefault(g => !g.Done) is { } next ?
-            $"Дальше — {next.Title}" : "Все цели выполнены!";
+            (UiLanguage.English ? $"Next: {next.Title}" : $"Дальше — {next.Title}") : (UiLanguage.English ? "All goals complete!" : "Все цели выполнены!");
     }
 
     private void CloseRoute_Click(object sender, RoutedEventArgs e) => RouteOverlay.Visibility = Visibility.Collapsed;
@@ -155,7 +155,7 @@ public partial class MainWindow
     private void AddGame_Click(object sender, RoutedEventArgs e)
     {
         string name = NewGame.Text.Trim();
-        if (name.Length == 0) { NewGame.Focus(); RouteHint.Text = "Введите название игры."; return; }
+        if (name.Length == 0) { NewGame.Focus(); RouteHint.Text = (UiLanguage.English ? "Enter a game name." : "Введите название игры."); return; }
         string platform = (string)((ComboBoxItem)PlatformBox.SelectedItem).Content;
         var plan = _plans!.FirstOrDefault(p => p.Platform == platform && p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (plan == null)
@@ -181,7 +181,7 @@ public partial class MainWindow
     private void AddGoal_Click(object sender, RoutedEventArgs e)
     {
         if (ActivePlan == null) return;
-        if (!ActivePlan.Add(NewGoal.Text)) { RouteHint.Text = "Введите новую цель без повторов."; return; }
+        if (!ActivePlan.Add(NewGoal.Text)) { RouteHint.Text = (UiLanguage.English ? "Enter a new, unique goal." : "Введите новую цель без повторов."); return; }
         NewGoal.Clear();
         SavePlans();
         RenderPlan();
@@ -192,15 +192,15 @@ public partial class MainWindow
     {
         e.Handled = true;
         if (sender is not Button { DataContext: AchievementItem item } || !ReadPlans() || SteamPlan() is not { } p) return;
-        if (!p.Add(item.Name, item.Id)) ShowToast("Цель уже есть в маршруте.");
-        else if (SavePlans()) ShowToast("Цель добавлена в «Мой маршрут».");
+        if (!p.Add(item.Name, item.Id)) ShowToast((UiLanguage.English ? "This goal is already on your route." : "Цель уже есть в маршруте."));
+        else if (SavePlans()) ShowToast((UiLanguage.English ? "Goal added to My route." : "Цель добавлена в «Мой маршрут»."));
     }
 
     private void SuggestGoals_Click(object sender, RoutedEventArgs e)
     {
         if (ActivePlan is not { } p || p.AppId != _currentGame?.AppId) return;
-        if (!IsSteamConnectedToCurrentGame()) { RouteHint.Text = "Для подбора закрытых достижений подключитесь к игре."; return; }
-        if (p.Suggest(_achievements) == 0) { RouteHint.Text = "Нет новых открытых для просмотра целей без DLC."; return; }
+        if (!IsSteamConnectedToCurrentGame()) { RouteHint.Text = (UiLanguage.English ? "Connect to suggest locked achievements." : "Для подбора закрытых достижений подключитесь к игре."); return; }
+        if (p.Suggest(_achievements) == 0) { RouteHint.Text = (UiLanguage.English ? "No new visible non-DLC goals." : "Нет новых открытых для просмотра целей без DLC."); return; }
         SavePlans();
         RenderPlan();
     }

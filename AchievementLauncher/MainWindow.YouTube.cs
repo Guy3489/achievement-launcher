@@ -127,7 +127,7 @@ public partial class MainWindow
     private void PlayCustomVideo_Click(object sender, RoutedEventArgs e)
     {
         var id = YouTubeClip.ParseId(CustomVideoUrl.Text);
-        if (id == null) { VideoStatusText.Text = "Нужна ссылка https://www.youtube.com/watch?v=… или https://youtu.be/…"; return; }
+        if (id == null) { VideoStatusText.Text = (UiLanguage.English ? "Enter a https://www.youtube.com/watch?v=… or https://youtu.be/… link" : "Нужна ссылка https://www.youtube.com/watch?v=… или https://youtu.be/…"); return; }
         _manualVideos[GetSelectedGameAppId()] = id;
         VideoSearch_Click(sender, e);
     }
@@ -172,11 +172,11 @@ public partial class MainWindow
         string? manual, Func<bool> current, Action ready, Action failed, CancellationToken ct)
     {
         view.Visibility = Visibility.Hidden;
-        status.Text = "YouTube · поиск трейлера…";
+        status.Text = (UiLanguage.English ? "YouTube · finding trailer…" : "YouTube · поиск трейлера…");
         try
         {
             List<YouTubeClip> matches;
-            if (manual != null) matches = [new(manual, game, "Выбранный ролик")];
+            if (manual != null) matches = [new(manual, game, (UiLanguage.English ? "Selected video" : "Выбранный ролик"))];
             else
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -186,7 +186,7 @@ public partial class MainWindow
                 matches = await Task.Run(() => YouTubeClip.Find(html, game, developer), ct);
             }
             if (!current()) return;
-            if (matches.Count == 0) { status.Text = "Подходящий трейлер на YouTube не найден."; failed(); return; }
+            if (matches.Count == 0) { status.Text = (UiLanguage.English ? "No matching YouTube trailer." : "Подходящий трейлер на YouTube не найден."); failed(); return; }
             await _webViewInitLock.WaitAsync(ct);
             try
             {
@@ -196,7 +196,7 @@ public partial class MainWindow
                     var env = await GetSharedWebViewEnvAsync();
                     if (!current()) return;
                     await view.EnsureCoreWebView2Async(env);
-                    var initialized = view.CoreWebView2 ?? throw new IOException("WebView2 не запустился.");
+                    var initialized = view.CoreWebView2 ?? throw new IOException((UiLanguage.English ? "WebView2 could not start." : "WebView2 не запустился."));
                     initialized.SetVirtualHostNameToFolderMapping(PlayerHost,
                         Path.Combine(AppContext.BaseDirectory, "Player"), CoreWebView2HostResourceAccessKind.Deny);
                     initialized.NavigationStarting += (_, args) =>
@@ -208,7 +208,7 @@ public partial class MainWindow
             }
             finally { _webViewInitLock.Release(); }
             if (!current()) return;
-            var core = view.CoreWebView2 ?? throw new IOException("WebView2 недоступен.");
+            var core = view.CoreWebView2 ?? throw new IOException((UiLanguage.English ? "WebView2 unavailable." : "WebView2 недоступен."));
             string address = "https://" + PlayerHost + "/YouTube.html?session=" + Guid.NewGuid().ToString("N") +
                 string.Concat(matches.Select(c => "&v=" + c.Id));
             bool responded = false;
@@ -222,7 +222,7 @@ public partial class MainWindow
                 {
                     responded = true;
                     view.Visibility = Visibility.Hidden;
-                    status.Text = "YouTube не разрешил воспроизведение или не ответил.";
+                    status.Text = (UiLanguage.English ? "YouTube blocked playback or did not respond." : "YouTube не разрешил воспроизведение или не ответил.");
                     failed();
                     return;
                 }
@@ -231,13 +231,13 @@ public partial class MainWindow
                     !int.TryParse(parts[1], out int i) || i < 0 || i >= matches.Count) return;
                 if (parts[0] == "ready")
                 {
-                    status.Text = "YouTube · запуск трейлера…";
+                    status.Text = (UiLanguage.English ? "YouTube · starting trailer…" : "YouTube · запуск трейлера…");
                     return;
                 }
                 responded = true;
                 if (parts[0] == "manual")
                 {
-                    status.Text = "Автозапуск заблокирован. Нажмите ▶ в плеере.";
+                    status.Text = (UiLanguage.English ? "Autoplay blocked. Press ▶ in the player." : "Автозапуск заблокирован. Нажмите ▶ в плеере.");
                     ready();
                     return;
                 }
@@ -249,7 +249,7 @@ public partial class MainWindow
             EventHandler<CoreWebView2WebMessageReceivedEventArgs> handler = Message;
             view.Tag = handler;
             core.WebMessageReceived += handler;
-            status.Text = "YouTube · загрузка плеера…";
+            status.Text = (UiLanguage.English ? "YouTube · loading player…" : "YouTube · загрузка плеера…");
             core.Navigate(address);
             view.Visibility = Visibility.Visible;
             await Task.Delay(TimeSpan.FromSeconds(55), ct);
@@ -259,7 +259,7 @@ public partial class MainWindow
                 view.Visibility = Visibility.Hidden;
                 await view.ExecuteScriptAsync("window.launcherPause?.()");
                 if (!current()) return;
-                status.Text = "YouTube не ответил. Попробуйте другой ролик.";
+                status.Text = (UiLanguage.English ? "No response from YouTube. Try a different video." : "YouTube не ответил. Попробуйте другой ролик.");
                 failed();
             }
         }
@@ -267,7 +267,7 @@ public partial class MainWindow
         {
             if (!current()) return;
             if (ex is not OperationCanceledException) LogCrash(ex);
-            status.Text = "Не удалось загрузить YouTube. Проверьте сеть и WebView2.";
+            status.Text = (UiLanguage.English ? "Could not load YouTube. Check WebView2 and your connection." : "Не удалось загрузить YouTube. Проверьте сеть и WebView2.");
             failed();
         }
     }

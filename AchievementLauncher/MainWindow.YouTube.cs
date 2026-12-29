@@ -124,12 +124,6 @@ public partial class MainWindow
         _ = OpenOfficialReleaseVideoInsideAreaAsync(true);
     }
 
-    private void SteamSource_Click(object sender, RoutedEventArgs e)
-    {
-        _sourceOverride = "steam";
-        _ = OpenOfficialReleaseVideoInsideAreaAsync(true);
-    }
-
     private void PlayCustomVideo_Click(object sender, RoutedEventArgs e)
     {
         var id = YouTubeClip.ParseId(CustomVideoUrl.Text);
@@ -162,7 +156,8 @@ public partial class MainWindow
                 _manualVideos.Remove(appId);
                 _loadedVideoAppId = 0;
                 YouTubeSlot.Visibility = Visibility.Collapsed;
-                VideoRecovery.Visibility = Visibility.Visible;
+                if (VideoSource == "auto" && manual == null) _ = ShowSitesAsync(appId, VideoSite.All);
+                else VideoRecovery.Visibility = Visibility.Visible;
             }, ct);
     }
 
@@ -232,9 +227,20 @@ public partial class MainWindow
                     return;
                 }
                 var parts = message.Split(':');
-                if (parts.Length != 2 || parts[0] is not ("playing" or "ready") ||
+                if (parts.Length != 2 || parts[0] is not ("playing" or "ready" or "manual") ||
                     !int.TryParse(parts[1], out int i) || i < 0 || i >= matches.Count) return;
+                if (parts[0] == "ready")
+                {
+                    status.Text = "YouTube · запуск трейлера…";
+                    return;
+                }
                 responded = true;
+                if (parts[0] == "manual")
+                {
+                    status.Text = "Автозапуск заблокирован. Нажмите ▶ в плеере.";
+                    ready();
+                    return;
+                }
                 var clip = matches[i];
                 status.Text = "YouTube · " + (clip.Channel.Length == 0 ? clip.Title : clip.Channel);
                 ready();

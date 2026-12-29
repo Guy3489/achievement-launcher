@@ -232,11 +232,11 @@ public partial class MainWindow
     private void NextGuide_Click(object sender, RoutedEventArgs e)
     {
         HideHint();
-        if (_next != null) OpenAchievementDetails(_next);
+        if (_next != null) OpenGuide(_next);
     }
 
     private void GuideForRow_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: AchievementItem item }) OpenAchievementDetails(item);
+        if (sender is Button { DataContext: AchievementItem item }) OpenGuide(item);
     }
 }

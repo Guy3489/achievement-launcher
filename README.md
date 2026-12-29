@@ -1,6 +1,6 @@
 # Achievement Launcher
 
-**Версия 1.1.5 · Windows x64**  
+**Версия 1.1.6 · Windows x64**  
 Локальная библиотека Steam, достижения, редкость, закреплённые цели и официальные трейлеры в одном окне. Автор — **Guy3489**.
 
 [Скачать загрузчик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) · [Прямой установщик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) · [Все релизы](https://github.com/Guy3489/achievement-launcher/releases)
@@ -13,7 +13,7 @@
 | --- | --- |
 | [AchievementLauncher-Download.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) | Небольшой загрузчик. Покажет версию и размер. Нажмите **Скачать и установить**. После проверки SHA-256 лаунчер установится и запустится сам. Нужен .NET Framework 4.8. |
 | [AchievementLauncher-Setup-win-x64.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) | Полный установщик с ярлыками и удалением через настройки Windows. Устанавливает приложение в профиль текущего пользователя и сразу открывает его. |
-| [AchievementLauncher-v1.1.5-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.1.5/AchievementLauncher-v1.1.5-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
+| [AchievementLauncher-v1.1.6-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.1.6/AchievementLauncher-v1.1.6-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
 
 В установщик и ZIP уже включена среда .NET 10. Устанавливать SDK для запуска не нужно. Для встроенного видео и обсуждений нужен Microsoft Edge WebView2 Runtime. Для работы со статистикой запустите Steam и войдите в свой аккаунт.
 

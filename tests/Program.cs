@@ -158,10 +158,18 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
         Check(y.All(v => v > top.Y && Math.Abs(v - y[0]) < 1) &&
             w.GamesList.TranslatePoint(new System.Windows.Point(), w.WindowViewport).Y > y[0], "three inline tabs under All and above games");
         Check(w.GamesList.Items.Count == 5 && w.AllLibraryCount.Text == "5", "all games including uninstalled");
+        Check(w.AllSurface.IsAncestorOf(w.SortLibrary) && w.AllSurface.IsAncestorOf(w.BtnFilterAll) &&
+            w.SortLibrary.ActualWidth >= 36 && w.BtnFilterAll.ActualWidth >= 190, "single library header with sort icon");
+        foreach (var (b, count) in new[] { (w.FilterInstalled,w.CountInstalled), (w.FilterDemos,w.CountDemos), (w.FilterOther,w.CountOther) })
+        {
+            var end = count.TranslatePoint(new System.Windows.Point(count.ActualWidth,0),b);
+            Check(end.X > 10 && end.X <= b.ActualWidth && b.ActualHeight <= 36, "inline count " + b.Name);
+        }
         Click(w.FilterInstalled);
         Check(w.GamesList.Items.Count == 2 && ((SteamGame)w.GamesList.Items[0]).AppId == 402, "installed and sorted");
         Click(w.SortLibrary);
         Check(((SteamGame)w.GamesList.Items[0]).AppId == 401, "descending inside selected tab");
+        Check(w.SortFlip.ScaleY < 0 && w.FilterInstalled.Tag as string == "active", "sort arrow without resetting shelf");
         Click(w.FilterDemos);
         Check(w.GamesList.Items.Count == 1 && ((SteamGame)w.GamesList.Items[0]).AppId == 403, "demo tab");
         Click(w.FilterOther);
@@ -187,6 +195,14 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
             Check(toggle.IsEnabled && toggle.Visibility == System.Windows.Visibility.Visible &&
                 pages.Any(p => p.IsAncestorOf(toggle)), "available setting " + toggle.Name);
         }
+        w.PrefSteam.IsChecked = true;
+        w.GuideSourceBox.SelectedIndex = 1;
+        Check(w.GoogleGuideSearch.Visibility == System.Windows.Visibility.Collapsed && w.GuideHelp.Text.Contains("Steam"), "Steam only");
+        w.GuideSourceBox.SelectedIndex = 2;
+        Check(w.GoogleGuideSearch.Visibility == System.Windows.Visibility.Visible && w.GuideHelp.Text.Contains("Enter"), "Google without game");
+        if (Environment.GetEnvironmentVariable("CHECK_GUIDES") == "true") CaptureDocs(w);
+        w.GuideSourceBox.SelectedIndex = 0;
+        w.TrailerSourceBox.SelectedIndex = 0;
         w.Close();
         app.Shutdown();
     });
@@ -231,6 +247,22 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    var google = AchievementGuides.GoogleUrl("A&B + DLC", "Тайна #1")!;
+    Check(google.StartsWith("https://www.google.com/search?q=") && !google.Contains('&') &&
+        Uri.UnescapeDataString(google).Contains("\"A&B + DLC\" Тайна #1") && AchievementGuides.GoogleUrl(null,null) == null &&
+        AchievementGuides.GoogleUrl("Portal 2", null) != null && AchievementGuides.GoogleUrl(null, "головоломка") != null,
+        "offline game guide search without Steam or launch");
+    foreach (var site in VideoSite.All)
+    {
+        string path = site.Id switch { "rutube" => "/video/" + new string('a',32) + "/", "vk" => "/video-13_35", _ => "/video/x23abc" };
+        string link = "https://" + site.Host + path;
+        string title = "Portal 2 официальный трейлер";
+        var sample = JsonSerializer.Serialize(new[]{ new[]{ "https://example.org" + path, title },
+            new[]{ link + "?ref=test", title } });
+        Check(site.Allows(site.Search("Portal 2 & friends")) && !site.Allows("https://" + site.Host + ".example.org") &&
+            site.Match("Dota 2", sample) == null && site.Match("Portal 2", sample) == link &&
+            site.Match("Portal 2", JsonSerializer.Serialize(new[]{ new[]{link, title + " реакция"} })) == null, "trailer search " + site.Name);
+    }
     var goal = new GuideTarget(620, "Portal 2", ["Босс ямы", "Pit Boss"]);
     var guideVideos = AchievementGuides.RankClips(goal, [
         new("00000000001", "Portal 2 All achievements guide", "x"),
@@ -406,7 +438,7 @@ try
                 window.ShowHint(targets[3], "app:d");
                 Check(window.NextPanel.Visibility == System.Windows.Visibility.Collapsed, "dismissed hint stays hidden");
                 Click(window.BtnSettings);
-                Check(window.TrailerSourceBox.Items.Count == 3 && window.TrailerSourceBox.SelectedIndex == 0, "trailer source options");
+                Check(window.TrailerSourceBox.Items.Count == 6 && window.TrailerSourceBox.SelectedIndex == 0, "trailer source options");
                 foreach (var page in new[] {window.PrefTheme,window.PrefGames,window.PrefSteam,window.PrefUpdate})
                 {
                     page.IsChecked = true;
@@ -484,3 +516,54 @@ try
     catch (OperationCanceledException) { Check(true, "cancel download"); }
 }
 finally { root.Delete(recursive: true); }
+
+static void CaptureDocs(MainWindow w)
+{
+    // Render only the test window with synthetic library data, never the desktop.
+    void Export(string key, System.Windows.Media.Imaging.BitmapSource bmp)
+    {
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using var buffer = new MemoryStream();
+        png.Save(buffer);
+        string data = Convert.ToBase64String(buffer.ToArray());
+        for (int i = 0; i < data.Length; i += 2500)
+            Console.WriteLine("DOC-" + key + " " + data.Substring(i, Math.Min(2500, data.Length-i)));
+    }
+    void Layout()
+    {
+        w.WindowViewport.Measure(new System.Windows.Size(1140,680));
+        w.WindowViewport.Arrange(new System.Windows.Rect(0,0,1140,680));
+        w.WindowViewport.UpdateLayout();
+    }
+    void Crop(string key, System.Windows.FrameworkElement element, int height)
+    {
+        Layout();
+        var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(1140,680,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+        bitmap.Render(w.WindowViewport);
+        var p = element.TranslatePoint(new System.Windows.Point(), w.WindowViewport);
+        var bounds = new System.Windows.Int32Rect((int)p.X,(int)p.Y,(int)element.ActualWidth,Math.Min(height,(int)element.ActualHeight));
+        Export(key,new System.Windows.Media.Imaging.CroppedBitmap(bitmap,bounds));
+    }
+    using var icon = File.OpenRead("Assets/AchievementLauncher.ico");
+    var ico = new System.Windows.Media.Imaging.IconBitmapDecoder(icon, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+    Export("icon",ico.Frames.MaxBy(f=>f.PixelWidth)!);
+    w.TrailerSourceBox.SelectedIndex = 0;
+    w.SettingsList.ScrollToTop();
+    Layout();
+    Crop("settings",(System.Windows.FrameworkElement)w.SettingsOverlay.Children[0],430);
+    w.SettingsOverlay.Visibility = System.Windows.Visibility.Collapsed;
+    w.BindLibrary([new SteamGame { Name="Portal 2",AppId=620,IsInstalled=true },
+        new SteamGame { Name="Content Warning",AppId=2881650,IsInstalled=true },
+        new SteamGame { Name="Half-Life 2",AppId=220,IsInstalled=true },
+        new SteamGame { Name="Left 4 Dead 2",AppId=550,IsInstalled=true }]);
+    w.FilterInstalled.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    w.SortLibrary.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+    w.AllLibraryCount.Text="323"; w.CountInstalled.Text="66"; w.CountDemos.Text="11"; w.CountOther.Text="0";
+    Crop("library",w.SidebarPanel,342);
+    w.ShowHint(new AchievementItem { Id="pit",Name="Босс ямы",RarityPercent=24.6 }, "guide-demo");
+    w.NextPanel.BeginAnimation(System.Windows.UIElement.OpacityProperty, null);
+    w.NextPanel.Opacity=1;
+    Crop("hint",w.NextPanel,200);
+    w.HideHint();
+}

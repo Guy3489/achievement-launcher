@@ -11,17 +11,63 @@
 'use strict';
 const ids = new URLSearchParams(location.search).getAll("v").filter(id=>/^[\w-]{11}$/.test(id));
 let index = 0, player, timer, generation = 0, paused = false, resume = false;
+let ready = false, started = false, mutedRetry = false, manual = false;
 function notify(msg) { window.chrome.webview.postMessage(msg); }
 function fail() {
   clearTimeout(timer);
   generation++;
   player?.destroy();
   player = null;
+  ready = false;
   if (++index < ids.length && window.YT?.Player) load();
   else notify("failed");
 }
+function playing() {
+  clearTimeout(timer);
+  started = true;
+  mutedRetry = false;
+  manual = false;
+  notify('playing:' + index);
+}
+function blocked() {
+  if (paused || started || manual || !ready) return;
+  if (!mutedRetry) { attempt(true); return; }
+  // Respect an explicit browser block and leave the native Play control available.
+  clearTimeout(timer);
+  manual = true;
+  notify('manual:' + index);
+}
+function attempt(muted) {
+  if (paused || !ready || started || manual) return;
+  const gen = generation;
+  clearTimeout(timer);
+  if (muted) {
+    mutedRetry = true;
+    player.mute();
+  }
+  timer = setTimeout(() => {
+    if (gen !== generation || paused || started) return;
+    const state = player.getPlayerState();
+    if (state === 1) playing();
+    else if (!mutedRetry && state !== 3) attempt(true);
+    else if (state === 3 && !mutedRetry) {
+      // Don't interrupt normal buffering. Check again before moving to the next trailer.
+      timer = setTimeout(() => {
+        if (gen !== generation || paused || started) return;
+        const later = player.getPlayerState();
+        if (later === 1) playing();
+        else if (later === 3) fail();
+        else attempt(true);
+      }, 7500);
+    }
+    else if (state === 3) fail();
+    else blocked();
+  }, muted ? 8500 : 1800);
+  player.playVideo();
+}
 function load() {
   const gen = ++generation;
+  ready = started = mutedRetry = manual = false;
   document.body.replaceChildren(Object.assign(document.createElement('div'), {id:'video'}));
   clearTimeout(timer);
   timer = setTimeout(fail, 13000);
@@ -29,16 +75,18 @@ function load() {
     videoId: ids[index], width:'100%', height:'100%',
     playerVars: {origin:location.origin, playsinline:1, controls:1, autoplay:0, rel:0},
     events: {
-      onReady(e) {
+      onReady() {
         if (gen !== generation) return;
         clearTimeout(timer);
+        ready = true;
         notify('ready:' + index);
-        if (!paused) e.target.playVideo();
+        if (!paused) attempt(false);
       },
+      onAutoplayBlocked() { if (gen === generation) blocked(); },
       onStateChange(e) {
-        if (gen !== generation) return;
-        if (e.data === 1 && paused) e.target.pauseVideo();
-        if (e.data === 1) notify('playing:' + index);
+        if (gen !== generation || e.data !== 1) return;
+        if (paused) { e.target.pauseVideo(); return; }
+        playing();
       },
       onError() { if (gen === generation) fail(); }
     }
@@ -47,13 +95,18 @@ function load() {
 window.launcherPause = () => {
   if (paused) return;
   paused = true;
-  resume = [1,3].includes(player?.getPlayerState?.());
-  player?.pauseVideo?.();
+  resume = !manual && (!started || [1,3].includes(player?.getPlayerState?.()));
+  if (ready) {
+    clearTimeout(timer);
+    player.pauseVideo();
+  }
 };
 window.launcherResume = () => {
   if (!paused) return;
   paused = false;
-  if (resume) player?.playVideo?.();
+  if (!resume || !ready) return;
+  started = false;
+  attempt(mutedRetry);
 };
 window.onYouTubeIframeAPIReady = load;
 timer = setTimeout(fail, 12000);

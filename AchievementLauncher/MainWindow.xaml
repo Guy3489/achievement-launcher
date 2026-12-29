@@ -625,19 +625,83 @@
                 <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentBlue}"/></Trigger>
             </Style.Triggers>
         </Style>
-        <Style x:Key="LibraryFilter" TargetType="Button" BasedOn="{StaticResource BtnSecondaryAction}">
-            <Setter Property="Height" Value="31"/>
-            <Setter Property="Margin" Value="2"/>
+        <!-- The library header has one shell. Its two hit targets remain keyboard accessible. -->
+        <Style x:Key="LibraryAction" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextDescription}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Padding" Value="3,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="6"
+                                BorderBrush="Transparent" BorderThickness="1" SnapsToDevicePixels="True">
+                            <ContentPresenter VerticalAlignment="Center"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource BgHover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource BgMain}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
             <Style.Triggers>
                 <Trigger Property="Tag" Value="active">
-                    <Setter Property="Background" Value="{DynamicResource BgSelected}"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>
-	</Window.Resources>
+        <Style x:Key="LibraryTab" TargetType="Button" BasedOn="{StaticResource LibraryAction}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid Background="Transparent">
+                            <Border x:Name="TabArea" CornerRadius="5" Margin="0,1,0,3" BorderThickness="1" BorderBrush="Transparent">
+                                <Viewbox StretchDirection="DownOnly" Margin="3,0" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                    <ContentPresenter/>
+                                </Viewbox>
+                            </Border>
+                            <Border x:Name="Underline" Height="2" Margin="5,0" CornerRadius="1" VerticalAlignment="Bottom"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="TabArea" Property="Background" Value="{DynamicResource BgHover}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="TabArea" Property="Background" Value="{DynamicResource BgSelected}"/>
+                            </Trigger>
+                            <Trigger Property="Tag" Value="active">
+                                <Setter TargetName="Underline" Property="Background" Value="{DynamicResource AccentBlue}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="TabArea" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="LibraryCount" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="FontSize" Value="11.5"/>
+        </Style>
+    </Window.Resources>
 
 	<Grid x:Name="WindowViewport" UseLayoutRounding="True">
 	<Grid x:Name="RootLayoutGrid">
@@ -671,52 +735,98 @@
                     <Button x:Name="ClearGames" Content="×" Style="{StaticResource CloseIconButton}" Visibility="Collapsed"
                             HorizontalAlignment="Right" ToolTip="Очистить поиск" Click="ClearGames_Click"/>
                 </Grid>
-                <Grid DockPanel.Dock="Top" Margin="0,0,4,1">
-                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-                    <Button x:Name="BtnFilterAll" Style="{StaticResource LibraryFilter}" Tag="active" Click="ShowAllGames_Click"
-                            ToolTip="Показать все игры и очистить поиск" AutomationProperties.Name="Все игры">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="Все"/>
-                            <TextBlock x:Name="AllLibraryCount" Foreground="{DynamicResource TextSecondary}" Margin="7,0,0,0"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="SortLibrary" Grid.Column="1" Style="{StaticResource LibraryFilter}" Click="SortLibrary_Click"
-                            ToolTip="Изменить порядок по названию в каждом разделе" AutomationProperties.Name="Сортировка по названию">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE8CB;" FontFamily="Segoe MDL2 Assets" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="Сортировка"/>
-                            <TextBlock x:Name="SortDirection" Text="А–Я" Margin="7,0,0,0" Foreground="{DynamicResource TextSecondary}"/>
-                        </StackPanel>
-                    </Button>
-                </Grid>
-                <Grid DockPanel.Dock="Top" Margin="0,0,4,9">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="112*"/>
-                        <ColumnDefinition Width="62*"/>
-                        <ColumnDefinition Width="92*"/>
-                    </Grid.ColumnDefinitions>
-                    <Button x:Name="FilterInstalled" Grid.Column="0" Style="{StaticResource LibraryFilter}" Height="46"
-                            Click="LibrarySection_Click" AutomationProperties.Name="Установленные" ToolTip="Установленные игры Steam без демоверсий">
-                        <StackPanel>
-                            <TextBlock Text="Установленные" FontSize="11.5" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="CountInstalled" Text="0" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="FilterDemos" Grid.Column="1" Style="{StaticResource LibraryFilter}" Height="46"
-                            Click="LibrarySection_Click" AutomationProperties.Name="Демо" ToolTip="Демоверсии игр">
-                        <StackPanel>
-                            <TextBlock Text="Демо" FontSize="11.5" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="CountDemos" Text="0" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="FilterOther" Grid.Column="2" Style="{StaticResource LibraryFilter}" Height="46"
-                            Click="LibrarySection_Click" AutomationProperties.Name="Сторонние" ToolTip="Другие аккаунты Steam и игры, добавленные в «Мой маршрут»">
-                        <StackPanel>
-                            <TextBlock Text="Сторонние" FontSize="11.5" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="CountOther" Text="0" FontSize="11" Foreground="{DynamicResource TextSecondary}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                        </StackPanel>
-                    </Button>
-                </Grid>
+                <StackPanel x:Name="LibraryNavigation" DockPanel.Dock="Top" Margin="2,0,6,8"
+                            Background="{DynamicResource BgPanel}" SnapsToDevicePixels="True">
+                    <Border x:Name="AllSurface" Height="38" CornerRadius="8" Padding="1">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Tag, ElementName=BtnFilterAll}" Value="active">
+                                        <Setter Property="Background" Value="{DynamicResource BgSelected}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition/>
+                                <ColumnDefinition Width="1"/>
+                                <ColumnDefinition Width="41"/>
+                            </Grid.ColumnDefinitions>
+                            <Button x:Name="BtnFilterAll" Style="{StaticResource LibraryAction}" Tag="active"
+                                    HorizontalContentAlignment="Left" Click="ShowAllGames_Click" FontSize="13"
+                                    ToolTip="Показать все игры и очистить поиск" AutomationProperties.Name="Все игры">
+                                <StackPanel Orientation="Horizontal" Margin="11,0,0,0">
+                                    <Path Width="14" Height="14" VerticalAlignment="Center"
+                                          Data="M0,0 H6 V6 H0Z M8,0 H14 V6 H8Z M0,8 H6 V14 H0Z M8,8 H14 V14 H8Z">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Fill" Value="{DynamicResource TextSecondary}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Tag, ElementName=BtnFilterAll}" Value="active">
+                                                        <Setter Property="Fill" Value="{DynamicResource AccentBlue}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                    <TextBlock Text="Все" Margin="9,0,8,0" VerticalAlignment="Center"/>
+                                    <Border Background="{DynamicResource BgPanel}" CornerRadius="9" Padding="7,0" MinWidth="23" Height="18">
+                                        <TextBlock x:Name="AllLibraryCount" Text="0" FontSize="11" Foreground="{DynamicResource TextDescription}"
+                                                   VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                                    </Border>
+                                </StackPanel>
+                            </Button>
+                            <Border Grid.Column="1" Background="{DynamicResource BorderControl}" Height="18"/>
+                            <Button x:Name="SortLibrary" Grid.Column="2" Style="{StaticResource LibraryAction}"
+                                    HorizontalContentAlignment="Center" Click="SortLibrary_Click"
+                                    ToolTip="Сортировка от А до Я. Нажмите для обратного порядка."
+                                    AutomationProperties.Name="Сортировка от А до Я">
+                                <Grid Width="20" Height="18">
+                                    <Path Data="M2,4 H11 M2,9 H9 M2,14 H7" StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                          Stroke="{Binding Foreground, ElementName=SortLibrary}"/>
+                                    <Path x:Name="SortArrow" Data="M15,3 V15 M12,12 L15,15 L18,12"
+                                          Stroke="{Binding Foreground, ElementName=SortLibrary}" StrokeThickness="1.6"
+                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                          RenderTransformOrigin="0.5,0.5">
+                                        <Path.RenderTransform><ScaleTransform x:Name="SortFlip"/></Path.RenderTransform>
+                                    </Path>
+                                </Grid>
+                            </Button>
+                        </Grid>
+                    </Border>
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="119*"/>
+                            <ColumnDefinition Width="63*"/>
+                            <ColumnDefinition Width="90*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.ColumnSpan="3" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource BorderSubtle}"/>
+                        <Button x:Name="FilterInstalled" Grid.Column="0" Style="{StaticResource LibraryTab}"
+                                Click="LibrarySection_Click" AutomationProperties.Name="Установленные" ToolTip="Установленные игры Steam без демоверсий">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Установленные"/>
+                                <TextBlock x:Name="CountInstalled" Text="0" Style="{StaticResource LibraryCount}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="FilterDemos" Grid.Column="1" Style="{StaticResource LibraryTab}"
+                                Click="LibrarySection_Click" AutomationProperties.Name="Демо" ToolTip="Демоверсии игр">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Демо"/>
+                                <TextBlock x:Name="CountDemos" Text="0" Style="{StaticResource LibraryCount}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="FilterOther" Grid.Column="2" Style="{StaticResource LibraryTab}"
+                                Click="LibrarySection_Click" AutomationProperties.Name="Сторонние" ToolTip="Другие аккаунты Steam и игры, добавленные в «Мой маршрут»">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="Сторонние"/>
+                                <TextBlock x:Name="CountOther" Text="0" Style="{StaticResource LibraryCount}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="2,6,6,0">
                     <Button x:Name="ActiveGameButton" Visibility="Collapsed" Style="{StaticResource ConnectAction}" Margin="0,0,0,6" Click="ActiveGame_Click" ToolTip="Перейти к запущенной игре"><TextBlock x:Name="ActiveGameLabel" MaxWidth="215" TextTrimming="CharacterEllipsis"/></Button>
                     <TextBlock x:Name="LibraryStatusText" Text="Поиск игр Steam…" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
@@ -946,8 +1056,15 @@
                                 <StackPanel x:Name="VideoActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Visibility="{Binding IsChecked, ElementName=TabVideos, Converter={StaticResource BoolToVisConverter}}">
                                     <Button Content="↻" AutomationProperties.Name="Повторить" ToolTip="Заново загрузить трейлер" FontSize="17" Width="32" Height="29" Padding="0" Style="{StaticResource BtnSecondaryAction}" Click="VideoRetry_Click"/>
-                                    <Button Content="YouTube" ToolTip="Воспроизвести здесь с YouTube" Margin="5,0" Padding="9,0" Height="29" Click="VideoSearch_Click" Style="{StaticResource BtnSecondaryAction}"/>
-                                    <Button Content="Steam" ToolTip="Воспроизвести здесь из Steam" Padding="9,0" Height="29" Click="SteamSource_Click" Style="{StaticResource BtnSecondaryAction}"/>
+                                    <ComboBox x:Name="SourcePicker" Width="140" Height="30" Margin="6,0,0,0" Style="{StaticResource ThemeComboBoxStyle}"
+                                              AutomationProperties.Name="Источник трейлера для этой игры" SelectionChanged="PickSource">
+                                        <ComboBoxItem Content="Авто" Tag="auto"/>
+                                        <ComboBoxItem Content="Steam" Tag="steam"/>
+                                        <ComboBoxItem Content="YouTube" Tag="youtube"/>
+                                        <ComboBoxItem Content="RUTUBE" Tag="rutube"/>
+                                        <ComboBoxItem Content="VK Видео" Tag="vk"/>
+                                        <ComboBoxItem Content="Dailymotion" Tag="daily"/>
+                                    </ComboBox>
                                 </StackPanel>
                             </Grid>
                         </DockPanel>
@@ -976,8 +1093,11 @@
                                     <ComboBoxItem Content="Сначала частые" Tag="RarityDesc"/>
                                     <ComboBoxItem Content="Сначала новые" Tag="UnlockTimeDesc"/>
                                 </ComboBox>
+                                <Button x:Name="GoogleGuideSearch" Content="В Google" DockPanel.Dock="Right" Visibility="Collapsed"
+                                        Height="32" Margin="6,0,0,0" Padding="10,0" Click="GoogleGuideSearch_Click" Style="{StaticResource BtnSecondaryAction}"
+                                        ToolTip="Найти гайд по игре и введённому запросу в Google (Enter)"/>
                                 <Grid>
-                                    <TextBox x:Name="AchSearchBox" Style="{StaticResource Field}" Padding="10,0,30,0" Height="32" TextChanged="AchSearchBox_TextChanged" AutomationProperties.Name="Поиск достижений"/>
+                                    <TextBox x:Name="AchSearchBox" PreviewKeyDown="GoogleGuideSearch_KeyDown" Style="{StaticResource Field}" Padding="10,0,30,0" Height="32" TextChanged="AchSearchBox_TextChanged" AutomationProperties.Name="Поиск достижений"/>
                                     <TextBlock x:Name="AchSearchPlaceholder" Text="Найти достижение" Foreground="{DynamicResource TextSecondary}" FontSize="12.5" Margin="11,0,8,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
                                     <Button x:Name="ClearAchievementsSearch" Content="×" Style="{StaticResource CloseIconButton}" Visibility="Collapsed" HorizontalAlignment="Right" ToolTip="Очистить поиск" Click="ClearAchievementSearch_Click"/>
                                 </Grid>
@@ -1158,6 +1278,7 @@
                             </Style></TextBlock.Style>
                         </TextBlock>
                         <wv2:WebView2 x:Name="ReleaseVideoWebView" Grid.Row="1" DefaultBackgroundColor="#0F1115" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                        <Grid Grid.Row="1" x:Name="ProviderSlot" Visibility="Collapsed"/>
                         <Grid Grid.Row="1" x:Name="YouTubeSlot" Visibility="Collapsed"/>
                         <StackPanel Grid.Row="1" x:Name="VideoRecovery" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" Width="375">
                             <TextBlock Text="Вставьте ссылку на трейлер YouTube" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
@@ -1247,6 +1368,9 @@
                                 <Border Background="{DynamicResource BgAchItem}" CornerRadius="8" Padding="10,5" Margin="0,2,6,2">
                                     <DockPanel>
                                         <Button DockPanel.Dock="Right" Content="×" ToolTip="Убрать цель" Style="{StaticResource CloseIconButton}" Click="RemoveGoal_Click"/>
+                                        <Button DockPanel.Dock="Right" Content="Гайд" Style="{StaticResource BtnSecondaryAction}" Height="26" Padding="8,0" Margin="6,0"
+                                                Visibility="{Binding Visibility, ElementName=GoogleGuideSearch, FallbackValue=Collapsed}"
+                                                Click="RouteGuide_Click" ToolTip="Найти в Google инструкцию по этой цели"/>
                                         <CheckBox IsChecked="{Binding Done, Mode=OneWay}" Style="{StaticResource DarkCheckBox}" VerticalAlignment="Center" Click="ToggleGoal_Click" ToolTip="{Binding Title}">
                                             <TextBlock Text="{Binding Title}" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}" MaxWidth="485"/>
                                         </CheckBox>
@@ -1430,17 +1554,34 @@
                             </Border>
                             </StackPanel>
                             <StackPanel x:Name="PageSteam">
-                                <TextBlock Text="Steam и трейлеры" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <TextBlock Text="Steam, гайды и трейлеры" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <ComboBox x:Name="GuideSourceBox" DockPanel.Dock="Right" Style="{StaticResource ThemeComboBoxStyle}" Height="34" Width="160"
+                                              SelectionChanged="GuideSource_Changed" AutomationProperties.Name="Где искать гайды">
+                                        <ComboBoxItem Content="Steam + видео" Tag="auto"/>
+                                        <ComboBoxItem Content="Только Steam" Tag="steam"/>
+                                        <ComboBoxItem Content="Google" Tag="google"/>
+                                    </ComboBox>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Где искать гайды" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="GuideHelp" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
                                     <ComboBox x:Name="TrailerSourceBox" DockPanel.Dock="Right" Style="{StaticResource ThemeComboBoxStyle}" Height="34" Width="140" SelectionChanged="TrailerSource_Changed" AutomationProperties.Name="Источник трейлера">
                                         <ComboBoxItem Content="Авто" Tag="auto"/>
                                         <ComboBoxItem Content="Steam" Tag="steam"/>
                                         <ComboBoxItem Content="YouTube" Tag="youtube"/>
+                                        <ComboBoxItem Content="RUTUBE" Tag="rutube"/>
+                                        <ComboBoxItem Content="VK Видео" Tag="vk"/>
+                                        <ComboBoxItem Content="Dailymotion" Tag="daily"/>
                                     </ComboBox>
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="Источник трейлера" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
-                                        <TextBlock Text="«Авто» сначала пробует Steam. Если видео не загрузится, в этом же окне откроется плеер YouTube." Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+                                        <TextBlock Text="«Авто» проверяет по очереди Steam, YouTube, RUTUBE, VK Видео и Dailymotion." Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
@@ -1796,7 +1937,8 @@
 
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
 								<StackPanel>
-									<DockPanel Margin="0,0,0,8">
+									<StackPanel x:Name="SteamGuidePanel">
+                                    <DockPanel Margin="0,0,0,8">
                                         <Button DockPanel.Dock="Right" Content="Повторить поиск" Height="28" Padding="10,0"
                                                 Style="{StaticResource BtnSecondaryAction}" Click="RetryGuides_Click"/>
                                         <TextBlock Text="Руководство Steam" VerticalAlignment="Center" FontSize="13"
@@ -1806,20 +1948,17 @@
                                                Foreground="{DynamicResource TextPrimary}"/>
                                     <TextBlock x:Name="SteamGuideExcerpt" Margin="0,4,0,10" TextWrapping="Wrap" FontSize="12"
                                                Foreground="{DynamicResource TextSecondary}"/>
-                                    <Grid>
-										<Grid.ColumnDefinitions>
-											<ColumnDefinition Width="*"/>
-											<ColumnDefinition Width="8"/>
-											<ColumnDefinition Width="*"/>
-										</Grid.ColumnDefinitions>
-
-										<Button x:Name="BtnAchGuideSteam" Grid.Column="0" Content="Открыть гайд Steam" IsEnabled="False" Height="32" Style="{StaticResource BtnSecondaryAction}" ToolTip="Открыть найденную инструкцию по этому достижению" Click="BtnAchGuideSteam_Click"/>
-										<Button x:Name="BtnAchGuideGoogle" Grid.Column="2" Content="Найти в Google" Height="32" Style="{StaticResource BtnSecondaryAction}" ToolTip="Найти текстовый гайд в браузере" Click="BtnAchGuideGoogle_Click"/>
-									</Grid>
+                                    </StackPanel>
+                                    <UniformGrid Rows="1">
+                                        <Button x:Name="BtnAchGuideSteam" Content="Открыть гайд Steam" IsEnabled="False" Height="32" Margin="3,0"
+                                                Style="{StaticResource BtnSecondaryAction}" ToolTip="Открыть найденную инструкцию" Click="BtnAchGuideSteam_Click"/>
+                                        <Button x:Name="BtnAchGuideGoogle" Content="Найти в Google" Height="32" Margin="3,0"
+                                                Style="{StaticResource BtnSecondaryAction}" ToolTip="Найти гайд в браузере" Click="BtnAchGuideGoogle_Click"/>
+                                    </UniformGrid>
 								</StackPanel>
 							</Border>
 
-							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,12">
+							<Border x:Name="GuideVideoCard" Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,12">
 								<StackPanel>
 									<TextBlock x:Name="VideoGuideStatus" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
 

@@ -75,29 +75,56 @@ runPlayerTests(require('node:fs').readFileSync('AchievementLauncher/ReleaseVideo
 console.log('Player controls, retry, failover and playback position OK');
 
 function checkYouTube(page) {
-  const events = [], players = [];
+  const events = [], players = [], ticks = new Map();
+  let seq = 0;
+  function tick(ms) {
+    const next = [...ticks].find(([, v])=>v.ms === ms);
+    if (!next) throw Error('YouTube missing timer ' + ms);
+    ticks.delete(next[0]); next[1].fn();
+  }
   const doc = { body: { replaceChildren() {} }, createElement(){ return {}; } };
   const win = {chrome:{webview:{postMessage:s=>events.push(s)}}};
   const api = win.YT = {Player:class {
     constructor(el, o) { players.push(this); this.o = o; }
-    playVideo(){ this.playing = true; }
+    mute(){ this.muted = true; }
+    playVideo(){ this.plays = (this.plays || 0) + 1; this.playing = !this.block; }
     getPlayerState(){ return this.playing ? 1 : 2; }
     pauseVideo(){ this.playing = false; }
     destroy(){ this.removed = true; }
   }};
   const script = page.split('<script>')[1].split('</script>')[0];
   const run = new Function('window','document','location','URLSearchParams','YT','setTimeout','clearTimeout',script);
-  run(win,doc,{search:'?v=12345678901&v=12345678902',origin:'https://test.invalid'},URLSearchParams,api,()=>1,()=>{});
+  run(win,doc,{search:'?v=12345678901&v=12345678902',origin:'https://test.invalid'},URLSearchParams,api,(fn,ms)=>{ ticks.set(++seq,{fn,ms}); return seq; },i=>ticks.delete(i));
   win.onYouTubeIframeAPIReady();
+  const first = players[0];
+  win.launcherPause();
+  first.o.events.onReady({target:first});
+  if (first.plays) throw Error('Started in hidden tab');
+  first.block = true;
+  win.launcherResume();
+  tick(1800);
+  if (!first.muted || first.plays !== 2) throw Error('No retry for stuck poster');
+  first.o.events.onAutoplayBlocked();
+  if (!events.includes('manual:0') || ticks.size) throw Error('Blocked autoplay loop');
   players[0].o.events.onError();
   const next = players[1];
   if (!players[0].removed || next.o.videoId !== '12345678902') throw Error('YouTube embed failover');
   next.o.events.onReady({target:next});
   if (!next.playing || !events.includes('ready:1')) throw Error('YouTube readiness');
+  first.o.events.onAutoplayBlocked();
+  if (next.muted) throw Error('Stale player changed current clip');
+  next.o.events.onAutoplayBlocked();
+  if (!next.muted || next.plays !== 2) throw Error('Missing silent retry');
+  next.o.events.onStateChange({target:next,data:1});
+  if (!events.includes('playing:1') || ticks.size) throw Error('First frame not detected');
   win.launcherPause();
   if (next.playing) throw Error('YouTube playback when hidden');
   win.launcherResume();
   if (!next.playing) throw Error('YouTube resume');
+  next.o.events.onStateChange({target:next,data:1});
+  next.pauseVideo();
+  win.launcherPause(); win.launcherResume();
+  if (next.playing || ticks.size) throw Error('Resumed a manual pause');
   next.o.events.onError();
   if (!events.includes('failed')) throw Error('Missing recovery UI');
 }

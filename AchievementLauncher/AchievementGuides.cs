@@ -16,6 +16,18 @@ internal sealed record GuideHit(string Title, string Url, string Section, string
 
 internal sealed class AchievementGuides(HttpClient client)
 {
+    // Only the explicit query is sent to Google. No Steam ID, game process or API is needed.
+    internal static string? GoogleUrl(string? game, string? goal)
+    {
+        string title = (game ?? "").Trim().Replace('"', ' ').Trim();
+        string question = (goal ?? "").Trim();
+        if (title.Length == 0 && question.Length == 0) return null;
+        string prefix = title.Length == 0 ? "" : $"\"{title}\" ";
+        string query = question.Length == 0 ? prefix + "гайд по достижениям" :
+            prefix + question + " как получить достижение";
+        return "https://www.google.com/search?q=" + Uri.EscapeDataString(query);
+    }
+
     private const string Community = "https://steamcommunity.com";
     private readonly Dictionary<string, (DateTime Until, string Html)> _pages = new();
 

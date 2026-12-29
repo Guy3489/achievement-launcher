@@ -3,13 +3,15 @@
 </p>
 
 <h1 align="center">Achievement Launcher</h1>
-<p align="center"><b>Windows x64 · 1.1.9</b> · 135 языков интерфейса · Guy3489</p>
+<p align="center"><b>Windows x64 · 1.1.10</b> · 135 языков интерфейса · Guy3489</p>
 
 Смотрите прогресс Steam, выбирайте следующее достижение и находите инструкции к нему. Для игр из других библиотек можно вести собственный список целей.
 
 [Скачать загрузчик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) · [Прямой установщик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) · [Все релизы](https://github.com/Guy3489/achievement-launcher/releases)
 
 ## Что нажимать
+
+Если описание игры не помещается в две строки, нажмите стрелку справа от текста. Стрелка вверх свернёт описание. Длинный текст можно прокручивать прямо в карточке.
 
 ![Главное окно с библиотекой, списком достижений и подсказкой следующей цели](docs/images/overview.png)
 
@@ -66,7 +68,7 @@
 | --- | --- |
 | [AchievementLauncher-Download.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) | Небольшой загрузчик. Покажет версию и размер. Нажмите **Скачать и установить**. После проверки SHA-256 лаунчер установится и запустится сам. Нужен .NET Framework 4.8. |
 | [AchievementLauncher-Setup-win-x64.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) | Полный установщик с ярлыками и удалением через настройки Windows. Устанавливает приложение в профиль текущего пользователя и сразу открывает его. |
-| [AchievementLauncher-v1.1.9-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.1.9/AchievementLauncher-v1.1.9-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
+| [AchievementLauncher-v1.1.10-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.1.10/AchievementLauncher-v1.1.10-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
 
 В установщик и ZIP уже включена среда .NET 10. Устанавливать SDK для запуска не нужно. Для встроенного видео и обсуждений нужен Microsoft Edge WebView2 Runtime. Для работы со статистикой запустите Steam и войдите в свой аккаунт.
 

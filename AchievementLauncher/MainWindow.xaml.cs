@@ -895,7 +895,7 @@ namespace AchievementLauncher
             bool showDiscussions = showInfo && TabDiscussions?.IsChecked == true;
             bool showVideos = (FindName("TabVideos") as RadioButton)?.IsChecked == true;
             bool showAchievements = !showInfo && !showVideos;
-            CoverSlot.Visibility = GameDescriptionText.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
+            CoverSlot.Visibility = DescriptionRow.Visibility = showAchievements ? Visibility.Visible : Visibility.Collapsed;
             RefreshPinnedAchievementBar();
             ApplySeasonEffect(_activeEffectKind);
 

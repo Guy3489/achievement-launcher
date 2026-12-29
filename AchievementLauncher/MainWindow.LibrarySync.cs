@@ -90,6 +90,7 @@ public partial class MainWindow
         ApplyBannerVisual(null);
         ClearAchievementsList();
         SelectedGameTitle.Text = UiLanguage.UseCatalog ? UiLanguage.Text("Select a game") : "Выберите игру";
+        DescriptionToggle.IsChecked = false;
         GameDescriptionText.Text = GameMetaText.Text = "";
         GameDescriptionText.ToolTip = null;
         GameFacts.ItemsSource = null;

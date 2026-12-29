@@ -89,6 +89,31 @@ if (args is ["--check-intro"] && Environment.GetEnvironmentVariable("RUNNER_ENVI
                     visible.Reset();
                     full = fading = false;
                     timer.Stop();
+                    var originalDescription = w.GameDescriptionText.Text;
+                    void SetDescription(string value)
+                    {
+                        w.GameDescriptionText.Text = value;
+                        w.UpdateLayout();
+                    }
+                    SetDescription("Короткое описание.");
+                    Check(w.DescriptionToggle.Visibility == System.Windows.Visibility.Collapsed, "description hides arrow for short text");
+                    SetDescription(string.Join(" ", Enumerable.Repeat("Симулятор космической таможни.", 16)));
+                    Check(w.DescriptionToggle.IsVisible && w.GameDescriptionText.ActualHeight <= 35, "description preview with down arrow");
+                    w.DescriptionToggle.IsChecked = true;
+                    w.UpdateLayout();
+                    Check(w.GameDescriptionText.ActualHeight > 35 && w.GameDescriptionText.TextTrimming == System.Windows.TextTrimming.None,
+                        "description expands");
+                    SetDescription(string.Join("\n", Enumerable.Repeat("Длинное описание", 30)));
+                    Check(w.DescriptionScroll.ScrollableHeight > 0 && w.DescriptionScroll.ActualHeight <= 137, "description scrolls inside header");
+                    w.DescriptionToggle.IsChecked = false;
+                    w.UpdateLayout();
+                    Check(w.GameDescriptionText.ActualHeight <= 35 && w.GameDescriptionText.TextTrimming == System.Windows.TextTrimming.CharacterEllipsis,
+                        "description collapses");
+                    w.DescriptionToggle.IsChecked = true;
+                    SetDescription("Одна строка\nВторая строка");
+                    Check(w.DescriptionToggle.Visibility == System.Windows.Visibility.Collapsed && w.DescriptionToggle.IsChecked == false,
+                        "description resets when new text fits");
+                    SetDescription(originalDescription);
                     w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
                     w.PrefTheme.IsChecked = true;
                     await Task.Delay(120);

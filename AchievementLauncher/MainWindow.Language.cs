@@ -179,8 +179,25 @@ public partial class MainWindow
         SaveSettings();
     }
 
+    private void DescriptionMeasureChanged(object sender, SizeChangedEventArgs e)
+    {
+        bool overflows = e.NewSize.Height > 2 * GameDescriptionText.LineHeight + 1;
+        DescriptionToggle.Visibility = overflows ? Visibility.Visible : Visibility.Collapsed;
+        if (!overflows) DescriptionToggle.IsChecked = false;
+    }
+
+    private void DescriptionToggled(object sender, RoutedEventArgs e)
+    {
+        bool expanded = DescriptionToggle.IsChecked == true;
+        GameDescriptionText.MaxHeight = expanded ? double.PositiveInfinity : 2 * GameDescriptionText.LineHeight;
+        GameDescriptionText.TextTrimming = expanded ? TextTrimming.None : TextTrimming.CharacterEllipsis;
+        DescriptionScroll.VerticalScrollBarVisibility = expanded ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
+        DescriptionScroll.ScrollToTop();
+    }
+
     private void RefreshDescription(SteamGame game, bool loading)
     {
+        if (_translationGame != game) DescriptionToggle.IsChecked = false;
         string code = _settings.DescriptionLocale == "ui" ? _settings.Language : _settings.DescriptionLocale;
         var key = (Id: game.DescriptionAppId, Code: code);
         bool changed = key != _translationKey || _translationGame != game || _translationInput != game.ShortDescription;

@@ -2796,6 +2796,12 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private string BuildLibrarySummaryText()
         {
             int found = _allGames.Count;
+            if (_publicList) return UiLanguage.English ? $"Steam profile · {found}" : $"Профиль Steam · {found}";
+            if (_indexedApps.Count > 0)
+            {
+                int verified = _allGames.Count(g => g.IsInstalled && _indexedApps.Contains(g.AppId));
+                return UiLanguage.English ? $"Local · {found} · verified installs: {verified}" : $"Локально · {found} · сверено установок: {verified}";
+            }
             return (UiLanguage.English ? $"Steam library · {found}" : $"В библиотеке Steam · {found}");
         }
 
@@ -2804,40 +2810,6 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _allGames = games;
             _isGamesLoaded = true;
             ApplyGamesFilter();
-        }
-
-        private async void LoadGames()
-        {
-            if (LibraryStatusText != null)
-                LibraryStatusText.Text = (UiLanguage.English ? "Finding Steam games…" : "Поиск игр Steam…");
-
-            List<SteamGame> rawGames;
-            try
-            {
-                rawGames = await Task.Run(() => NormalizeGamesList(SteamGameLoader.LoadAllLibraryGames()));
-                if (_closing) return;
-                ReadPlans();
-                _lastAccount = SteamGameLoader.GetActiveSteamId64();
-                BindLibrary(rawGames);
-                if (LibraryStatusText != null)
-                    LibraryStatusText.Text = _allGames.Count > 0
-                        ? BuildLibrarySummaryText()
-                        : string.IsNullOrEmpty(SteamGameLoader.GetSteamPath()) ? (UiLanguage.English ? "Steam not found. Start Steam and reopen the launcher." : "Steam не найден. Запустите Steam и откройте лаунчер заново.") : (UiLanguage.English ? "No games in the local Steam library." : "В локальной библиотеке Steam игр не найдено.");
-            }
-            catch (Exception ex)
-            {
-                LogCrash(ex);
-                if (LibraryStatusText != null)
-                    LibraryStatusText.Text = (UiLanguage.English ? $"Could not load library: {ex.Message}" : $"Ошибка поиска игр: {ex.Message}");
-                return;
-            }
-
-            _gameTypeScanCts?.Cancel();
-            _gameTypeScanCts?.Dispose();
-            _gameTypeScanCts = new CancellationTokenSource();
-            if (_allGames.Count == 0) return;
-            StartTracking();
-            _ = ClassifyLibraryGamesAsync(_allGames.ToList(), _gameTypeScanCts.Token);
         }
 
         private bool _catalogScanning;
@@ -2894,6 +2866,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
             using var throttle = new SemaphoreSlim(3, 3);
             var pending = games
                 .Where(g => string.IsNullOrWhiteSpace(g.StoreType) || IsPlaceholderGameName(g.Name, g.AppId))
+                .OrderByDescending(g => g == _currentGame)
+                .ThenByDescending(g => IsPlaceholderGameName(g.Name, g.AppId))
                 .ToList();
             int completed = 0;
             var refresh = Stopwatch.StartNew();
@@ -2951,6 +2925,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 await Dispatcher.InvokeAsync(() =>
                 {
+                    if (ct.IsCancellationRequested || _closing) return;
                     RefreshGamesListPreservingView();
                     if (LibraryStatusText != null)
                         LibraryStatusText.Text = BuildLibrarySummaryText();
@@ -3184,7 +3159,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             string value = name.Trim();
 
-            return SteamGameLoader.IsPlaceholderName(value)
+            return value == appId.ToString() || SteamGameLoader.IsPlaceholderName(value)
                 || value.Equals($"Игра (AppID {appId})", StringComparison.OrdinalIgnoreCase)
                 || value.StartsWith("Игра (AppID ", StringComparison.OrdinalIgnoreCase)
                 || value.StartsWith("appid_", StringComparison.OrdinalIgnoreCase)
@@ -5025,6 +5000,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         protected override void OnClosed(EventArgs e)
         {
             _closing = true;
+            _steamWatch.Stop();
             StopIntro();
             // Last resort for a blocked native call during shutdown. Only exit this process.
             var exitGuard = new Thread(() =>

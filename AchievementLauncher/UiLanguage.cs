@@ -1,16 +1,23 @@
 using System.Windows;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Globalization;
 
 namespace AchievementLauncher;
 
 internal static class UiLanguage
 {
-    internal static bool English { get; private set; }
+    internal static string Code { get; private set; } = "ru";
+    internal static bool UseCatalog => Code != "ru";
+    private static IReadOnlyDictionary<string,string> _labels = new Dictionary<string,string>();
 
     private static readonly (string Key, string Russian, string English)[] Strings =
     [
         ("UiAchievementLauncherOnGitHubGuy3489", "Achievement Launcher на GitHub • Guy3489", "Achievement Launcher on GitHub • Guy3489"),
         ("UiCheckLibrary", "Сверить библиотеку со Steam", "Check library with Steam"),
         ("UiStartSteam", "Запустить Steam", "Start Steam"),
+        ("UiSearchLanguages", "Найти язык", "Search languages"),
+        ("UiNoLanguages", "Такого языка нет в списке", "No matching languages"),
         ("UiSearchGames", "Поиск игр", "Search games"),
         ("UiGameOrAppID", "Игра или AppID", "Game or AppID"),
         ("UiClearSearch", "Очистить поиск", "Clear search"),
@@ -225,20 +232,62 @@ internal static class UiLanguage
         ("UiSteamTranslationsArePreferredIfUnavaila", "Сначала запрашиваем перевод Steam. Если его нет, отправляем публичное описание в MyMemory. Выберите «Без перевода», чтобы отключить.", "Steam translations are preferred. If unavailable, the public description is sent to MyMemory. Choose No translation to disable this."),
     ];
 
-    internal static void Apply(Window owner, bool english)
+    internal static Dictionary<string,string> Read(string code)
     {
-        English = english;
-        // Put shared labels in Application resources so detached context menus also see them.
+        if (code is "ru" or "en") return new();
+        using var stream = typeof(UiLanguage).Assembly.GetManifestResourceStream("LauncherLanguages." + code + ".json");
+        if (stream == null) return new();
+        try { return JsonSerializer.Deserialize<Dictionary<string,string>>(stream) ?? new(); }
+        catch (JsonException) { return new(); }
+    }
+
+    internal static void Apply(Window owner, string? language)
+    {
+        Code = InterfaceLocales.Find(language)?.Code ?? "ru";
+        _labels = Read(Code);
         var resources = Application.Current?.Resources ?? owner.Resources;
         foreach (var row in Strings)
-            resources[row.Key] = english ? row.English : row.Russian;
+            resources[row.Key] = UseCatalog ? Text(row.English) : row.Russian;
+        // Mirror the settings pages without reversing player controls or progress bars.
+        bool rtl = Code is "ar" or "he" or "fa" or "ur" or "ps" or "sd" or "yi" or "ug" or "ckb" or "dv";
+        resources["UiDirection"] = rtl ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+    }
+
+    internal static string Text(string value)
+    {
+        if (_labels.Count == 0) return value;
+        if (_labels.TryGetValue(value, out var direct)) return direct;
+        var trimmed = value.Trim();
+        if (trimmed.Length == 0 || !_labels.TryGetValue(trimmed, out var translated)) return value;
+        int offset = value.IndexOf(trimmed, StringComparison.Ordinal);
+        return value[..offset] + translated + value[(offset + trimmed.Length)..];
+    }
+
+    // Only the static English template is translated. Account names, values and user text stay local.
+    private static readonly Regex Placeholder = new(@"\{(\d+)(?::([^{}]+))?\}", RegexOptions.CultureInvariant);
+    internal static string Format(FormattableString message)
+    {
+        string key = Placeholder.Replace(message.Format, "{$1}");
+        var translated = Text(key);
+        if (translated == key) return message.ToString(CultureInfo.CurrentCulture);
+        var values = new string[message.ArgumentCount];
+        foreach (Match field in Placeholder.Matches(message.Format))
+        {
+            int index = int.Parse(field.Groups[1].Value, CultureInfo.InvariantCulture);
+            object? value = message.GetArgument(index);
+            values[index] = value is IFormattable formattable
+                ? formattable.ToString(field.Groups[2].Success ? field.Groups[2].Value : null, CultureInfo.CurrentCulture)
+                : value?.ToString() ?? "";
+        }
+        return Placeholder.Replace(translated, field =>
+            int.TryParse(field.Groups[1].Value, out var i) && i >= 0 && i < values.Length ? values[i] : field.Value);
     }
 
     internal static string Translate(string value)
     {
-        if (English)
+        if (UseCatalog)
             foreach (var row in Strings)
-                if (value == row.Russian) return row.English;
+                if (value == row.Russian) return Text(row.English);
         return value;
     }
 }

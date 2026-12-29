@@ -1,21 +1,80 @@
-name: Build offline language resources from public labels
+name: Windows x64
 on:
   push:
-    branches: [fix/languages-1.1.9]
+    branches: [main, fix/languages-1.1.9]
+  pull_request:
+    branches: [main]
 permissions:
-  contents: write
+  contents: read
 jobs:
-  labels:
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: python translate-labels.py
-      - name: Save only the JSON catalogs on the translation branch
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Fetch pinned HLS player for offline use
+        shell: pwsh
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- 'AchievementLauncher/Languages/*.json'
-          git diff --cached --quiet && exit 0
-          git commit -m "Generate offline interface resources"
-          git push origin HEAD:refs/heads/fix/languages-1.1.9
+          New-Item -ItemType Directory -Path artifacts/hls | Out-Null
+          npm pack hls.js@1.6.13 --ignore-scripts --silent --pack-destination artifacts/hls
+          if ($LASTEXITCODE) { throw 'HLS package unavailable' }
+          tar -xzf artifacts/hls/hls.js-1.6.13.tgz -C artifacts/hls package/dist/hls.min.js package/LICENSE
+          if ($LASTEXITCODE) { throw 'HLS extraction failed' }
+          "HlsDir=$PWD/artifacts/hls/package" >> $env:GITHUB_ENV
+      - run: dotnet build AchievementLauncher.slnx -c Release
+      - run: node tests/player.cjs
+      - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
+        env:
+          CHECK_CATALOG: ${{ github.ref == 'refs/heads/fix/languages-1.1.9' && 'true' || 'false' }}
+      - name: Build installer and portable ZIP
+        run: ./AchievementLauncher/release.ps1
+      - name: Check release hashes, Authenticode and available Microsoft Defender
+        run: ./tests/ReleaseChecks.ps1
+      - name: Check Windows installation
+        run: ./tests/Windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.9 - Windows x64')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
+      - name: Verify and publish v1.1.9
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --strict --check SHA256SUMS.txt
+          gh release create v1.1.9 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.9 · Windows x64" --notes-file - \
+            AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
+            AchievementLauncher-v1.1.9-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Язык приложения
+
+          Откройте **Настройки → Оформление → Язык интерфейса**. Теперь в меню 135 вариантов. Введите название языка по-русски, на английском или на самом языке. Поиск также понимает коды, например de и ja.
+
+          Интерфейс меняется сразу, выбор сохраняется при перезапуске. Переводы меню встроены в приложение и работают без интернета. Язык описаний игр по-прежнему задаётся отдельно. Режим «Как в приложении» учитывает выбранный язык.
+
+          Часть переводов подготовлена автоматически. При отсутствии перевода используется английский. Внешние страницы и некоторые системные сообщения могут остаться на исходном языке.
+
+          Для Windows x64. Установщик и ZIP без подписи издателя. Для проверки приложены контрольные суммы SHA-256.
+          NOTES

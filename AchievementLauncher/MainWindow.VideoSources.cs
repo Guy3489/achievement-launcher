@@ -102,7 +102,7 @@ public partial class MainWindow
         foreach (var site in sites)
         {
             if (!Current()) return;
-            VideoStatusText.Text = site.Name + (UiLanguage.English ? " · finding trailer…" : " · поиск трейлера…");
+            VideoStatusText.Text = site.Name + (UiLanguage.UseCatalog ? UiLanguage.Text(" · finding trailer…") : " · поиск трейлера…");
             var view = _siteView = CreatePlayer(ProviderSlot);
             try
             {
@@ -156,14 +156,14 @@ public partial class MainWindow
                         if (!Current()) return;
                         if (chosen) break;
                         if (site.Match(game, json) is not { } link) continue;
-                        VideoStatusText.Text = site.Name + (UiLanguage.English ? " · trailer by game title" : " · трейлер по названию игры");
+                        VideoStatusText.Text = site.Name + (UiLanguage.UseCatalog ? UiLanguage.Text(" · trailer by game title") : " · трейлер по названию игры");
                         core.Navigate(link);
                         return;
                     }
                     if (!Current()) return;
                     if (chosen || site == sites[^1])
                     {
-                        VideoStatusText.Text = chosen ? site.Name : site.Name + (UiLanguage.English ? " · select a video from the results" : " · выберите ролик в результатах поиска");
+                        VideoStatusText.Text = chosen ? site.Name : site.Name + (UiLanguage.UseCatalog ? UiLanguage.Text(" · select a video from the results") : " · выберите ролик в результатах поиска");
                         return;
                     }
                 }
@@ -179,7 +179,7 @@ public partial class MainWindow
             _siteView = null;
         }
         ProviderSlot.Visibility = Visibility.Collapsed;
-        VideoStatusText.Text = (UiLanguage.English ? "Video site unavailable. Try another source or press ↻." : "Нет ответа от видеоплощадки. Выберите другой источник или нажмите ↻.");
+        VideoStatusText.Text = (UiLanguage.UseCatalog ? UiLanguage.Text("Video site unavailable. Try another source or press ↻.") : "Нет ответа от видеоплощадки. Выберите другой источник или нажмите ↻.");
         VideoRecovery.Visibility = Visibility.Visible;
     }
 }

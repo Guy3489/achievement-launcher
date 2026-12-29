@@ -115,10 +115,10 @@ namespace AchievementLauncher
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "AchievementLauncher", "cache");
 
-        private static readonly string? _steamPath;
+        private static string? _steamPath;
 
         // Служебные AppID Steam, не являющиеся играми.
-        private static readonly HashSet<uint> IgnoredAppIds = new()
+        internal static readonly HashSet<uint> IgnoredAppIds = new()
         {
             228980, 1070560, 1391110, 1628350, 250820, 431960, 7
         };
@@ -271,6 +271,14 @@ namespace AchievementLauncher
 
         internal static string? GetActiveSteamId64()
         {
+            var state = SteamLibrary.State();
+            return Account(state);
+        }
+
+        internal static string? Account(SteamClientState state)
+        {
+            _steamPath = GetSteamPath();
+            if (state.Running) return state.Active;
             if (string.IsNullOrWhiteSpace(_steamPath)) return null;
             string loginUsersPath = Path.Combine(_steamPath, "config", "loginusers.vdf");
             if (!File.Exists(loginUsersPath)) return null;
@@ -291,29 +299,37 @@ namespace AchievementLauncher
             return null;
         }
 
-        private static string? GetActiveLocalConfigPath()
+        internal static string? ConfigPath(string? steam, string? steamId64)
         {
-            if (string.IsNullOrWhiteSpace(_steamPath)) return null;
-            string userdata = Path.Combine(_steamPath, "userdata");
-            if (!Directory.Exists(userdata)) return null;
+            if (string.IsNullOrWhiteSpace(steam) || !SteamLibrary.ValidId(steamId64)) return null;
+            var accountId = (ulong.Parse(steamId64!) - SteamId64Base).ToString();
+            return Path.Combine(steam, "userdata", accountId, "config", "localconfig.vdf");
+        }
 
-            string? steamId64 = GetActiveSteamId64();
-            if (ulong.TryParse(steamId64, out ulong id64) && id64 >= SteamId64Base)
+        internal static IEnumerable<uint> ConfigGames(string content)
+        {
+            var stack = new List<string>();
+            string? key = null;
+            foreach (Match token in Regex.Matches(content, @"//[^\r\n]*|""(?:\\.|[^""\\])*""|[{}]"))
             {
-                string accountId = (id64 - SteamId64Base).ToString();
-                string candidate = Path.Combine(userdata, accountId, "config", "localconfig.vdf");
-                return File.Exists(candidate) ? candidate : null;
+                string value = token.Value;
+                if (value.StartsWith("//", StringComparison.Ordinal)) continue;
+                if (value == "{")
+                {
+                    if (key == null || stack.Count > 64) yield break;
+                    if (stack.Count >= 3 && stack[^1] == "apps" && stack[^2] == "steam" &&
+                        stack[^3] == "valve" && uint.TryParse(key, out uint id)) yield return id;
+                    stack.Add(key);
+                    key = null;
+                }
+                else if (value == "}")
+                {
+                    if (stack.Count == 0) yield break;
+                    stack.RemoveAt(stack.Count - 1);
+                    key = null;
+                }
+                else key = key == null ? value[1..^1].ToLowerInvariant() : null;
             }
-
-            try
-            {
-                return Directory.GetDirectories(userdata)
-                    .Select(d => Path.Combine(d, "config", "localconfig.vdf"))
-                    .Where(File.Exists)
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .FirstOrDefault();
-            }
-            catch { return null; }
         }
 
         private static bool IsForeignOwner(string ownerSteamId, string? activeId)
@@ -334,6 +350,7 @@ namespace AchievementLauncher
                    value.Equals("Site Error", StringComparison.OrdinalIgnoreCase) ||
                    value.StartsWith("Игра (AppID", StringComparison.OrdinalIgnoreCase) ||
                    value.StartsWith("appid_", StringComparison.OrdinalIgnoreCase) ||
+                   Regex.IsMatch(value, @"^(?:game\s*\()?app\s*id\s*[#:_-]?\s*\d+\)?$", RegexOptions.IgnoreCase) ||
                    Regex.IsMatch(value, @"^AppID\s*\d+$", RegexOptions.IgnoreCase);
         }
 
@@ -452,13 +469,15 @@ namespace AchievementLauncher
                 game.IsValidGame = false;
         }
 
-        public static List<SteamGame> LoadInstalledGames()
+        public static List<SteamGame> LoadInstalledGames() => LoadInstalledGames(GetActiveSteamId64());
+
+        private static List<SteamGame> LoadInstalledGames(string? activeId)
         {
             var gamesById = new Dictionary<uint, SteamGame>();
             if (string.IsNullOrEmpty(_steamPath)) return new List<SteamGame>();
 
             var libraryPaths = GetSteamAppsDirectories(_steamPath);
-            string? activeId = GetActiveSteamId64();
+
 
 
             foreach (string lib in libraryPaths)
@@ -483,7 +502,8 @@ namespace AchievementLauncher
                         Match ownerMatch = Regex.Match(text, "\"LastOwner\"\\s+\"(\\d{17})\"", RegexOptions.IgnoreCase);
 
                         string? folder = ResolveManifestDirectory(lib, text);
-                        bool isInstalled = folder != null;
+                        if (folder == null || !Path.GetFileName(acfFile).Equals($"appmanifest_{appId}.acf", StringComparison.OrdinalIgnoreCase)) continue;
+                        bool isInstalled = true;
 
                         string ownerSteamId = ownerMatch.Success ? ownerMatch.Groups[1].Value : string.Empty;
                         string name = nameMatch.Success
@@ -498,7 +518,7 @@ namespace AchievementLauncher
                             existing.IsInstalled |= isInstalled;
                             if (string.IsNullOrWhiteSpace(existing.OwnerSteamId) && !string.IsNullOrWhiteSpace(ownerSteamId))
                                 existing.OwnerSteamId = ownerSteamId;
-                            existing.IsFromOtherAccount |= IsForeignOwner(ownerSteamId, activeId);
+                            existing.IsFromOtherAccount &= IsForeignOwner(ownerSteamId, activeId);
 
                             if (IsPlaceholderName(existing.Name) && !IsPlaceholderName(name))
                                 existing.Name = name;
@@ -542,47 +562,38 @@ namespace AchievementLauncher
             return gamesById.Values.Where(g => g.IsValidGame).OrderBy(g => g.Name).ToList();
         }
 
-        public static List<SteamGame> LoadAllLibraryGames()
+        internal static void RestorePublicDetails(SteamGame game)
         {
-            var gamesById = LoadInstalledGames().ToDictionary(g => g.AppId);
+            var cache = LoadCachedMetadata(game.AppId);
+            if (cache is { IsValidGame: true } && cache.AppId == game.AppId)
+                ApplyCachedMetadata(game, cache);
+        }
+
+        public static List<SteamGame> LoadAllLibraryGames() => LoadAllLibraryGames(GetActiveSteamId64());
+
+        internal static List<SteamGame> LoadAllLibraryGames(string? account)
+        {
+            var gamesById = LoadInstalledGames(account).ToDictionary(g => g.AppId);
             var manifestIds = gamesById.Keys.ToHashSet();
             if (string.IsNullOrEmpty(_steamPath)) return gamesById.Values.ToList();
-
-            string? activeConfigPath = GetActiveLocalConfigPath();
-            if (string.IsNullOrWhiteSpace(activeConfigPath) || !File.Exists(activeConfigPath))
-                return gamesById.Values.OrderBy(g => g.Name).ToList();
-
+            var config = ConfigPath(_steamPath,account);
             try
             {
-                string content = File.ReadAllText(activeConfigPath);
-                int steamIdx = content.IndexOf("\"Steam\"", StringComparison.OrdinalIgnoreCase);
-                if (steamIdx >= 0)
+                if (config != null && File.Exists(config))
                 {
-                    int appsIdx = content.IndexOf("\"apps\"", steamIdx, StringComparison.OrdinalIgnoreCase);
-                    if (appsIdx >= 0)
+                    foreach (uint appId in ConfigGames(File.ReadAllText(config)))
                     {
-                        int braceStart = content.IndexOf('{', appsIdx);
-                        if (braceStart >= 0)
+                        if (appId < 10 || IgnoredAppIds.Contains(appId) || gamesById.ContainsKey(appId)) continue;
+                        gamesById[appId] = new SteamGame
                         {
-                            string appsBlock = ExtractBalancedBlock(content, braceStart);
-                            foreach (uint appId in ReadAppIds(appsBlock))
-                            {
-                                if (appId < 10 || IgnoredAppIds.Contains(appId) || gamesById.ContainsKey(appId)) continue;
-
-                                gamesById[appId] = new SteamGame
-                                {
-                                    AppId = appId,
-                                    Name = $"Игра (AppID {appId})",
-                                    HeaderImageUrl = GetDirectHeaderUrl(appId),
-                                    IsInstalled = false,
-                                    IsValidGame = true
-                                };
-                            }
-                        }
+                            AppId = appId,
+                            Name = $"Игра (AppID {appId})",
+                            HeaderImageUrl = GetDirectHeaderUrl(appId)
+                        };
                     }
                 }
             }
-            catch { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
             var invalidIds = new List<uint>();
             foreach (SteamGame game in gamesById.Values)
@@ -605,6 +616,7 @@ namespace AchievementLauncher
             foreach (uint id in invalidIds)
                 gamesById.Remove(id);
 
+            SteamAppIndex.Fill(_steamPath, gamesById);
             return gamesById.Values.Where(g => g.IsValidGame).OrderBy(g => g.Name).ToList();
         }
 

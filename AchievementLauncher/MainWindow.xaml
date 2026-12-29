@@ -835,8 +835,18 @@
                 <StackPanel DockPanel.Dock="Bottom" Margin="2,6,6,0">
                     <Border Background="{DynamicResource BorderSubtle}" Height="1" Margin="0,0,0,9"/>
                     <Button x:Name="ActiveGameButton" Visibility="Collapsed" Style="{StaticResource ConnectAction}" Margin="0,0,0,6" Click="ActiveGame_Click" ToolTip="{DynamicResource UiGoToRunningGame}"><TextBlock x:Name="ActiveGameLabel" MaxWidth="215" TextTrimming="CharacterEllipsis"/></Button>
-                    <TextBlock x:Name="LibraryStatusText" Text="{DynamicResource UiFindingSteamGames}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
-                               TextWrapping="Wrap" Margin="0,0,0,9"/>
+                    <DockPanel Margin="0,0,0,6">
+                        <Button x:Name="RefreshLibrary" DockPanel.Dock="Right" Style="{StaticResource BtnSecondaryAction}" Click="RefreshLibrary_Click"
+                                Padding="0" Width="30" Height="28" ToolTip="{DynamicResource UiCheckLibrary}" AutomationProperties.Name="{DynamicResource UiCheckLibrary}">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="13" Text="&#xE72C;"/>
+                        </Button>
+                        <TextBlock x:Name="LibraryStatusText" Text="{DynamicResource UiFindingSteamGames}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                                   VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,4,0"/>
+                    </DockPanel>
+                    <TextBlock x:Name="SteamSyncNote" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextDescription}" Margin="0,0,0,7"/>
+                    <Button x:Name="OpenSteam" Visibility="Collapsed" Style="{StaticResource BtnSecondaryAction}"
+                            Margin="0,0,0,7" Click="OpenSteam_Click" Content="{DynamicResource UiStartSteam}"/>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
                         <Button x:Name="RouteButton" Click="OpenRoute_Click" Style="{StaticResource BtnSecondaryAction}" Padding="4,0" Margin="0,0,3,0" ToolTip="{DynamicResource UiGoalsForSteamAndOtherGames}">

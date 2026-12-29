@@ -9,6 +9,8 @@ internal static class UiLanguage
     private static readonly (string Key, string Russian, string English)[] Strings =
     [
         ("UiAchievementLauncherOnGitHubGuy3489", "Achievement Launcher на GitHub • Guy3489", "Achievement Launcher on GitHub • Guy3489"),
+        ("UiCheckLibrary", "Сверить библиотеку со Steam", "Check library with Steam"),
+        ("UiStartSteam", "Запустить Steam", "Start Steam"),
         ("UiSearchGames", "Поиск игр", "Search games"),
         ("UiGameOrAppID", "Игра или AppID", "Game or AppID"),
         ("UiClearSearch", "Очистить поиск", "Clear search"),

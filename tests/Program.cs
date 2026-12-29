@@ -189,6 +189,8 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
         Check(w.GamesList.Items.Count == 5 && w.SearchBox.Text == "", "all resets category and search");
         Check(LibrarySections.Build([], [new GamePlan { Name = "Manual", Platform = "GOG" }, new GamePlan { AppId = 1 }],
             Shelf.Other, "gog", false).Count == 1, "manual routes without duplicate Steam games");
+        Check(w.RefreshLibrary.IsEnabled && w.RefreshLibrary.ToolTip as string == "Сверить библиотеку со Steam" &&
+            w.OpenSteam.Content as string == "Запустить Steam", "Steam scan and start controls");
         Check(w.PageUpdate.IsAncestorOf(w.RemoveApplication), "removal in System settings");
         w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
         var pages = new[] { w.PageTheme, w.PageGames, w.PageSteam, w.PageUpdate, w.PageEffects };
@@ -304,6 +306,83 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    const string fixtureAccount = "76561197960265851";
+    Check(SteamGameLoader.ConfigPath(root.FullName, null) == null &&
+        SteamGameLoader.ConfigPath(root.FullName, fixtureAccount) == Path.Combine(root.FullName, "userdata", "123", "config", "localconfig.vdf"),
+        "account exact Steam ID, no fallback to another user's folder");
+    const string conf = """
+        "UserLocalConfigStore" {
+          "apps" { "11" {} }
+          "Software" { "Valve" { "Steam" { "apps" {
+             "620" { "controllers" { "888" {} } } "222" { "LastPlayed" "0" }
+          } } } }
+        }
+        """;
+    Check(SteamGameLoader.ConfigGames(conf).SequenceEqual(new uint[] {620,222}), "library only direct app keys from Valve/Steam/apps");
+    const string profileXml = """
+        <gamesList><steamID64>76561197960265851</steamID64><games>
+        <game><appID>620</appID><name><![CDATA[Portal 2]]></name></game>
+        <game><appID>620</appID><name>Portal 2</name></game>
+        <game><appID>220</appID><name>Half-Life 2</name></game>
+        <game><appID>228980</appID><name>Redistributables</name></game>
+        </games></gamesList>
+        """;
+    var list = SteamLibrary.Parse(profileXml,fixtureAccount);
+    Check(list?.Count == 2 && SteamLibrary.Parse(profileXml, "76561197960265852") == null &&
+        SteamLibrary.Parse("<html>Private</html>",fixtureAccount) == null && SteamLibrary.Parse("<bad",fixtureAccount) == null,
+        "profile validation, private or malformed responses and Steam tools");
+    var fixtures = new List<SteamGame> {
+        new() { AppId=620, Name="AppID: 620", IsInstalled=true, IsFromOtherAccount=true },
+        new() { AppId=888, Name="Shared game", IsInstalled=true, IsFromOtherAccount=true } };
+    SteamLibrary.Merge(fixtures,list!);
+    Check(fixtures.Count == 3 && fixtures[0].Name == "Portal 2" && fixtures[0].IsInstalled &&
+        !fixtures[0].IsFromOtherAccount && fixtures[1].IsFromOtherAccount && fixtures.Any(g=>g.AppId==220 && !g.IsInstalled),
+        "library merge identifies AppID, keeps shared game, adds uninstalled game");
+    foreach (bool shard in new[] {false,true})
+    {
+        using var vdf = new MemoryStream();
+        using var writer = new BinaryWriter(vdf);
+        byte[] table = "appinfo\0common\0name\0type\0parent\0"u8.ToArray();
+        using var data = new MemoryStream();
+        using (var binary = new BinaryWriter(data,System.Text.Encoding.UTF8,true))
+        {
+            binary.Write((byte)0); binary.Write(0);
+            binary.Write((byte)0); binary.Write(1);
+            binary.Write((byte)1); binary.Write(2); binary.Write("Тестовая игра Demo\0"u8);
+            binary.Write((byte)1); binary.Write(3); binary.Write("Demo\0"u8);
+            binary.Write((byte)2); binary.Write(4); binary.Write(720830);
+            binary.Write(new byte[] { 8,8,8 });
+        }
+        writer.Write(shard ? 0x0756442a : 0x07564429);
+        writer.Write(1);
+        if (shard)
+        {
+            writer.Write(1); writer.Write(256); writer.Write(1); writer.Write(16+72);
+            writer.Write(5); writer.Write(table.Length); writer.Write((int)data.Length+20);
+            writer.Write(0L); writer.Write(5408260); writer.Write(0); writer.Write((int)data.Length+20);
+            writer.Write(72); writer.Write(new byte[72]); writer.Write(table); writer.Write(new byte[20]);
+            writer.Write(data.ToArray());
+        }
+        else
+        {
+            writer.Write(16+8+60+data.Length+4); writer.Write(5408260); writer.Write((int)data.Length+60);
+            writer.Write(new byte[60]); writer.Write(data.ToArray()); writer.Write(0); writer.Write(5); writer.Write(table);
+        }
+        vdf.Position = 0;
+        var testApp = new SteamGame { AppId = 5408260, Name = "Игра (AppID 5408260)" };
+        SteamAppIndex.Read(vdf, new() { [5408260] = testApp });
+        Check(testApp.Name == "Тестовая игра Demo" && testApp.IsDemo && testApp.DescriptionAppId == 720830,
+            "library offline AppID recovery, shard " + shard);
+    }
+    using (var speed = new HttpClient(new DescriptionFixture()))
+    {
+        var existing = await GameDescriptions.Fetch(speed, 620, "ru", default, "Мгновенный перевод");
+        Check(existing == "Мгновенный перевод", "fast already-localized text skips web");
+        var first = await GameDescriptions.Cached(speed,root.FullName,620,"fr",default);
+        using var offline = new HttpClient(new NoRequests());
+        Check(first == "Le jeu" && await GameDescriptions.Cached(offline,root.FullName,620,"fr",default) == first,
+            "cached translation survives restart without any requests");
+    }
     using (var catalogHttp = new HttpClient(new CatalogFixture()))
     {
         var batch = await SteamCatalog.Browse(catalogHttp, [620, 452280, 5408260, 98], "russian", default);
@@ -325,6 +404,12 @@ try
     }
     if (Environment.GetEnvironmentVariable("CHECK_CATALOG") == "true")
     {
+        // Public example from Steamworks Community Data. Report availability only.
+        using (var limit = new CancellationTokenSource(8000))
+        {
+            var sample = await SteamLibrary.PublicGames("76561197968575517",limit.Token);
+            Console.WriteLine("Live Steam community list available: " + (sample != null));
+        }
         using var online = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
         try
         {
@@ -735,4 +820,10 @@ sealed class CatalogFixture : HttpMessageHandler
         };
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
     }
+}
+
+sealed class NoRequests : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+        throw new Exception("Unexpected network call on a cache hit");
 }

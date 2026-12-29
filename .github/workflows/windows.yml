@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/cards-1.1.7]
+    branches: [main, fix/steam-library-1.1.8]
   pull_request:
     branches: [main]
 permissions:
@@ -30,7 +30,7 @@ jobs:
       - run: node tests/player.cjs
       - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
         env:
-          CHECK_CATALOG: ${{ github.ref == 'refs/heads/fix/cards-1.1.7' && 'true' || 'false' }}
+          CHECK_CATALOG: ${{ github.ref == 'refs/heads/fix/steam-library-1.1.8' && 'true' || 'false' }}
       - name: Build installer and portable ZIP
         run: ./AchievementLauncher/release.ps1
       - name: Check release hashes, Authenticode and available Microsoft Defender
@@ -46,7 +46,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.7 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.8 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,26 +57,26 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.1.7
+      - name: Verify and publish v1.1.8
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.1.7 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.1.7 · Windows x64" --notes-file - \
+          gh release create v1.1.8 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.8 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.1.7-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Карточки игр и демоверсий
+            AchievementLauncher-v1.1.8-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Библиотека Steam
 
-          При открытии библиотеки лаунчер запрашивает сведения о неопознанных играх в Steam группами. Названия, порядок игр, вкладки и счётчики обновляются автоматически.
+          Лаунчер определяет активный аккаунт и сверяет папки установки с доступным списком игр в Steam Community. Если Steam закрыт, нажмите «Запустить Steam». После входа список обновится автоматически. Кнопка ↻ повторяет проверку без перезапуска.
 
-          Если у приложения нет своей страницы, для распознавания используется публичный каталог SteamCMD.net. Ему передаётся только AppID. У демоверсий без своей страницы описание и обложка берутся у полной игры. Запуск и достижения сохраняют AppID демоверсии.
+          Названия игр по AppID дополнительно ищутся в локальном каталоге Steam. Если профиль закрыт или сервис недоступен, останется локальный список. Для сверки SteamID передаётся только в Steam Community.
 
-          ## Перевод описаний
+          ## Быстрые описания
 
-          Исправлено обновление перевода, когда название или описание приходят с задержкой. Добавлен запасной запрос к каталогу Steam и повтор после временных ошибок. Язык описаний задаётся в «Настройки → Оформление».
+          Русский текст из Steam показывается сразу. Готовые переводы сохраняются на семь дней. Независимые запросы выполняются параллельно.
 
-          Файлы без подписи издателя. Для проверки приложены контрольные суммы SHA-256.
+          Установка и автообновление сохраняют настройки. Файлы без подписи издателя, приложены контрольные суммы SHA-256.
           NOTES

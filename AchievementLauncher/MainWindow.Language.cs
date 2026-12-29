@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
@@ -40,10 +41,39 @@ internal static class GameDescriptions
         if (text.Length != 0) yield return text;
     }
 
+    internal static bool Ready(string code, string? text) => code == "ru" &&
+        !string.IsNullOrWhiteSpace(text) && Regex.IsMatch(text, @"[А-Яа-яЁё]{2}") &&
+        !Regex.IsMatch(text, @"[іІїЇєЄґҐ]");
+
+    private sealed record SavedText(DateTime Saved, string Text);
+    internal static async Task<string?> Cached(HttpClient http, string root, uint id, string code,
+        CancellationToken ct, string? existing = null)
+    {
+        if (id == 0 || StoreLocale(code) == null) return null;
+        if (Ready(code, existing)) return existing;
+        string path = Path.Combine(root, $"translation-{id}-{code}.dat");
+        var cached = await Task.Run(() =>
+        {
+            try { return PrivacyStorageService.LoadProtectedJson<SavedText>(path); }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException) { return null; }
+        }, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        if (cached != null && !string.IsNullOrWhiteSpace(cached.Text) && cached.Saved > DateTime.UtcNow.AddDays(-7))
+            return cached.Text;
+        string? value = await Fetch(http, id, code, ct, existing).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            try { PrivacyStorageService.SaveProtectedJson(path, new SavedText(DateTime.UtcNow, value)); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
+        }
+        return value;
+    }
+
     internal static async Task<string?> Fetch(HttpClient http, uint id, string code, CancellationToken ct,
         string? existing = null)
     {
         if (id == 0 || StoreLocale(code) is not { } locale) return null;
+        if (Ready(code, existing)) return existing;
         async Task<string> Store(string language)
         {
             try
@@ -66,18 +96,21 @@ internal static class GameDescriptions
         }
 
         static bool Cyrillic(string value) => Regex.IsMatch(value, @"\p{IsCyrillic}");
-        string local = await Store(locale).ConfigureAwait(false);
+        var target = Store(locale);
+        var original = code is "en" or "ru" ? null : Store("english");
+        string local = await target.ConfigureAwait(false);
         if (local.Length > 0 && ((code == "ru" && Cyrillic(local)) || (code == "en" && !Cyrillic(local))))
             return local;
-        string english = code == "en" ? local : await Store("english").ConfigureAwait(false);
+        string english = original != null ? await original.ConfigureAwait(false)
+            : code == "en" || local.Length > 0 ? local
+            : !string.IsNullOrWhiteSpace(existing) ? existing : await Store("english").ConfigureAwait(false);
         if (local.Length > 0 && !local.Equals(english, StringComparison.OrdinalIgnoreCase) &&
             (code != "ru" || Cyrillic(local))) return local;
         string source = english.Length > 0 ? english : local.Length > 0 ? local : Clean(existing);
         if (source.Length == 0 || source.Length > 2000) return null;
         string from = Cyrillic(source) ? "ru" : "en";
         if (from == code) return source;
-        var translated = new List<string>();
-        foreach (var part in Parts(source))
+        async Task<string?> TranslatePart(string part)
         {
             string url = "https://api.mymemory.translated.net/get?langpair=" + from + "%7C" + code + "&q=" + Uri.EscapeDataString(part);
             using var json = JsonDocument.Parse(await http.GetStringAsync(url, ct).ConfigureAwait(false));
@@ -86,8 +119,14 @@ internal static class GameDescriptions
                 !root.TryGetProperty("responseData", out var data) || !data.TryGetProperty("translatedText", out var field)) return null;
             var result = Clean(field.GetString());
             if (result.Length == 0 || result.StartsWith("MYMEMORY WARNING", StringComparison.OrdinalIgnoreCase)) return null;
-            translated.Add(result);
+            return result;
         }
+        var pieces = Parts(source).ToArray();
+        var translated = new string?[pieces.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, pieces.Length),
+            new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = ct },
+            async (index, _) => translated[index] = await TranslatePart(pieces[index]).ConfigureAwait(false)).ConfigureAwait(false);
+        if (translated.Any(string.IsNullOrWhiteSpace)) return null;
         string final = string.Join(" ", translated);
         if (final.Equals(source, StringComparison.OrdinalIgnoreCase) ||
             (code == "ru" && !Cyrillic(final))) return null;
@@ -117,6 +156,7 @@ public partial class MainWindow
         if (_isGamesLoaded)
         {
             LibraryStatusText.Text = BuildLibrarySummaryText();
+            if (!_readingLibrary) SetSyncNote();
             GamesList.Items.Refresh();
             ApplyGamesFilter();
         }
@@ -146,6 +186,11 @@ public partial class MainWindow
             _translationGame = game;
             _translationInput = game.ShortDescription;
             _missingTranslation = false;
+        }
+        if (GameDescriptions.Ready(code, game.ShortDescription))
+        {
+            if (_translations.Count >= 128 && !_translations.ContainsKey(key)) _translations.Remove(_translations.Keys.First());
+            _translations[key] = game.ShortDescription!;
         }
         bool cached = _translations.TryGetValue(key, out string? text);
         string original = !string.IsNullOrWhiteSpace(game.ShortDescription) ? game.ShortDescription :
@@ -178,10 +223,10 @@ public partial class MainWindow
         {
             try
             {
-                await Task.Delay(attempt == 0 ? 250 : 1500, ct);
+                await Task.Delay(attempt == 0 ? 60 : 650, ct);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 timeout.CancelAfter(TimeSpan.FromSeconds(21));
-                text = await GameDescriptions.Fetch(_iconHttpClient, key.Id, key.Code, timeout.Token, game.ShortDescription);
+                text = await GameDescriptions.Cached(_iconHttpClient, DetailsCacheDir, key.Id, key.Code, timeout.Token, game.ShortDescription);
                 if (!string.IsNullOrWhiteSpace(text)) break;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }

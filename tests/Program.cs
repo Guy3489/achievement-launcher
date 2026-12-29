@@ -58,7 +58,7 @@ if (args is ["--check-intro"] && Environment.GetEnvironmentVariable("RUNNER_ENVI
             return pixels;
         }
 
-        timer.Tick += (_, _) =>
+        timer.Tick += async (_, _) =>
         {
             try
             {
@@ -88,21 +88,26 @@ if (args is ["--check-intro"] && Environment.GetEnvironmentVariable("RUNNER_ENVI
                     first = null;
                     visible.Reset();
                     full = fading = false;
+                    timer.Stop();
                     w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
                     w.PrefTheme.IsChecked = true;
+                    await Task.Delay(120);
                     w.UpdateLayout();
                     var menu = w.InterfaceLanguage;
                     menu.IsDropDownOpen = true;
+                    await Task.Delay(200);
                     w.UpdateLayout();
                     var search = (System.Windows.Controls.TextBox)menu.Template.FindName("LanguageQuery",menu);
                     search.Text = "немецкий";
+                    await Task.Delay(80);
                     var results = menu.Items.Cast<System.Windows.Controls.ComboBoxItem>()
                         .Where(item => item.Visibility == System.Windows.Visibility.Visible).ToArray();
-                    Check(search.IsVisible && results.Length == 1 && results[0].Tag as string == "de", "language popup filters to one result");
+                    Check(search.IsVisible && results.Length == 1 && results[0].Tag as string == "de", $"language popup filters to one result: menu {menu.IsVisible}, open {menu.IsDropDownOpen}, field {search.IsVisible}, focused {search.IsKeyboardFocused}, count {results.Length}");
                     menu.IsDropDownOpen = false;
                     search.Clear();
                     w.ChkReducedMotion.IsChecked = true;
                     w.PreviewIntro.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    timer.Start();
                     return;
                 }
                 w.ChkReducedMotion.IsChecked = false;

@@ -12,19 +12,25 @@ jobs:
         run: |
           python - <<'PY'
           import json, urllib.request as req, urllib.parse as parse
-          ids=[5408260,720830,620]
+          ids=[5408260,720830,620,427520,2825550,427530,4000]
           opts=dict(ids=[dict(appid=i) for i in ids],context=dict(language='russian',country_code='US'),data_request=dict(include_basic_info=True,include_assets=True,include_release=True))
-          for url in ['https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json='+parse.quote(json.dumps(opts)), 'https://store.steampowered.com/api/appdetails?appids=5408260&l=russian', 'https://store.steampowered.com/app/5408260/?l=english', 'https://store.steampowered.com/api/appdetails?appids=720830&l=russian']:
+          for url in ['https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json='+parse.quote(json.dumps(opts)), 'https://api.steamcmd.net/v1/info/5408260', 'https://store.steampowered.com/api/appdetails?appids=720830&l=russian&filters=basic','https://steamcommunity.com/app/5408260/?l=english', 'https://api.mymemory.translated.net/get?langpair=en%7Cru&q=Drive%20a%20subway%20train%20through%20a%20city']:
               try:
                   with req.urlopen(url,timeout=10) as res:
                       print(res.status,res.url[:81])
-                      if '/app/' in url: continue
+                      if '/app/' in url:
+                          import re
+                          print(re.findall('<title>.*?</title>',res.read().decode())[:1])
+                          continue
                       loaded=json.load(res)
                       if 'response' in loaded:
                           for x in loaded['response']['store_items']:
-                              print({k:x.get(k) for k in ['success','id','name','appid','type','related_items','assets','basic_info','visible'] if k in x}.__str__()[:1800])
+                              print({k:x.get(k) for k in ['success','id','name','appid','type','related_items','app_type','visible'] if k in x}.__str__()[:250])
+                      elif 'steamcmd' in url:
+                          x=loaded['data']['5408260']['common']
+                          print({k:x.get(k) for k in ['name','parent','type']})
+                      elif 'mymemory' in url: print(loaded.get('responseData',{}).get('translatedText','')[:120])
                       else:
-                          for k,v in loaded.items():
-                              print(k,v['success'],[(key, str(val)[:140]) for key,val in v.get('data',{}).items() if key in ['name','fullgame','type','header_image','short_description','demos']])
+                          for k,v in loaded.items(): print(k, v['success'],v.get('data',{}).get('short_description','')[:100])
               except Exception as e: print(str(e)[:120])
           PY

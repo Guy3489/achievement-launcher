@@ -20,11 +20,41 @@ if (args is ["--steam-session", var key, var fixtureApp] && Environment.GetEnvir
     using var output = new StreamWriter(pipe) { AutoFlush = true };
     var reply = new SteamReply(Items: [new SteamEntry("one", "Test", "Test", false, null)], Account: "test");
     output.WriteLine(JsonSerializer.Serialize(reply));
+    if (fixtureApp == "103") { Thread.Sleep(30000); return; }
     while (input.ReadLine() != null)
     {
         if (fixtureApp == "102") return;
         output.WriteLine(JsonSerializer.Serialize(reply));
     }
+    return;
+}
+
+if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+{
+    var display = new Thread(() =>
+    {
+        var app = new System.Windows.Application();
+        var w = new MainWindow();
+        w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
+        var pages = new[] { w.PageTheme, w.PageGames, w.PageSteam, w.PageUpdate, w.PageEffects };
+        foreach (var (tab, expected) in new[] { (w.PrefTheme, 2), (w.PrefGames, 1), (w.PrefSteam, 1), (w.PrefUpdate, 1), (w.PrefAll, 5) })
+        {
+            tab.IsChecked = true;
+            Check(pages.Count(p => p.Visibility == System.Windows.Visibility.Visible) == expected, "settings " + tab.Name);
+        }
+        foreach (var toggle in new[] { w.ChkShowAppIds, w.ChkCompactGames, w.ChkShowAchDescriptions, w.ChkReducedMotion,
+            w.ChkConfirmBulkActions, w.ChkPinAchievementsToTop, w.ChkRestoreLastGame, w.ChkDisconnectOnGameChange,
+            w.ChkOpenLinksInSteam, w.ChkAllowFullscreen, w.ChkAutoTrack, w.ChkStartLogo, w.ChkTabSidebar, w.ChkFastDiscussion })
+        {
+            Check(toggle.IsEnabled && toggle.Visibility == System.Windows.Visibility.Visible &&
+                pages.Any(p => p.IsAncestorOf(toggle)), "available setting " + toggle.Name);
+        }
+        w.Close();
+        app.Shutdown();
+    });
+    display.SetApartmentState(ApartmentState.STA);
+    display.Start();
+    display.Join();
     return;
 }
 
@@ -113,6 +143,8 @@ try
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
         {
             string exe = Path.Combine(AppContext.BaseDirectory, "Launcher.Tests.exe");
+            using var ui = Process.Start(new ProcessStartInfo(exe, "--settings") { UseShellExecute = false })!;
+            Check(ui.WaitForExit(20000) && ui.ExitCode == 0, "settings window");
             await using (var normal = await SteamSession.StartAsync(101, default, exe))
             {
                 Check((await normal.SendAsync(new())).Items?.Count == 1, "read Steam worker snapshot");
@@ -127,6 +159,10 @@ try
                 catch (Exception ex) when (ex is IOException or OperationCanceledException) { }
                 Check(await ended.Task.WaitAsync(TimeSpan.FromSeconds(5)) && !stopped.Alive, "launcher survives external worker stop during request");
             }
+            await using var stuck = await SteamSession.StartAsync(103, default, exe);
+            await using var extra = await SteamSession.StartAsync(101, default, exe);
+            await Task.WhenAll(SteamSession.CloseAllAsync(), extra.DisposeAsync().AsTask()).WaitAsync(TimeSpan.FromSeconds(9));
+            Check(!stuck.Alive && !extra.Alive, "shutdown waits for both normal and stuck workers");
             using var fixture = Process.Start(new ProcessStartInfo(exe, "--test-window") { UseShellExecute = false })!;
             var folders = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase) {
                 [Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)] = 101,
@@ -208,6 +244,17 @@ try
     try { Downloads.Verify(new MemoryStream(new byte[5]), installer); throw new Exception("corruption accepted"); }
     catch (InvalidDataException) { Check(true, "standalone downloader rejects corruption"); }
 
+    var installedRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "installed")).FullName;
+    Check(GitHubUpdateService.IsPortable(installedRoot), "portable mode");
+    File.WriteAllText(Path.Combine(installedRoot, "unins000.exe"), "");
+    File.WriteAllText(Path.Combine(installedRoot, "unins000.dat"), "");
+    Check(!GitHubUpdateService.IsPortable(installedRoot), "Inno installation detected");
+    string archive = "AchievementLauncher-v1.0.9-win-x64.zip";
+    string zipJson = json.Replace(filename, archive);
+    var zipUpdate = GitHubUpdateService.ParseRelease(zipJson, "1.0.8", portable: true);
+    Check(zipUpdate.Portable && zipUpdate.DownloadUrl!.EndsWith(archive), "portable archive for matching tag");
+    try { GitHubUpdateService.ParseRelease(json, "1.0.8", portable: true); throw new Exception("wrong package"); }
+    catch (InvalidDataException) { Check(true, "no installer fallback in portable mode"); }
     var release = GitHubUpdateService.ParseRelease(json, "1.0.8");
     Check(release.HasUpdate && !GitHubUpdateService.ParseRelease(json, "1.0.9.0").HasUpdate, "release versions");
     try { GitHubUpdateService.ParseRelease(json.Replace("github.com", "example.org"), "1.0.8"); throw new Exception("URL accepted"); }

@@ -396,6 +396,10 @@ namespace AchievementLauncher
 
         private sealed class AppSettings
         {
+            public bool StartLogo { get; set; } = true;
+            public bool TabSidebar { get; set; } = _tabSettings.General.ToggleSidebarWithTab;
+            public bool FastDiscussion { get; set; } = _tabSettings.Discussions.FastModeBlockHeavyAssets &&
+                _tabSettings.Discussions.Mode != DiscussionsMode.WebViewFull;
             public bool AutoTrack { get; set; } = true;
             public string TrailerSource { get; set; } = "auto";
             public bool AllowFullscreen { get; set; } = false;
@@ -648,6 +652,11 @@ namespace AchievementLauncher
             UpdateSearchPlaceholderVisibility();
             UpdateEmptyAchievementsOverlay();
             LoadSettings();
+            if (_settings.StartLogo && !_settings.ReducedMotion && SystemParameters.ClientAreaAnimation)
+            {
+                LaunchIntro.Visibility = Visibility.Visible;
+                Loaded += PlayIntro;
+            }
             if (_settings.SidebarCollapsed) SetSidebarOpen(false, animate: false);
             UpdateConnectionButtonsState();
             try
@@ -656,6 +665,24 @@ namespace AchievementLauncher
             }
             catch (Exception ex) { LogCrash(ex); }
             _ = Dispatcher.BeginInvoke(new Action(LoadGames), DispatcherPriority.Background);
+        }
+
+        private void PlayIntro(object sender, RoutedEventArgs e)
+        {
+            Loaded -= PlayIntro;
+            var entrance = new DoubleAnimation(0.68, 1, TimeSpan.FromMilliseconds(470))
+                { EasingFunction = new BackEase { Amplitude = 0.6, EasingMode = EasingMode.EaseOut } };
+            IntroScale.BeginAnimation(ScaleTransform.ScaleXProperty, entrance);
+            IntroScale.BeginAnimation(ScaleTransform.ScaleYProperty, entrance);
+            var pulse = new DoubleAnimation(0.88, 1.48, TimeSpan.FromMilliseconds(680))
+                { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
+            IntroPulse.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+            IntroPulse.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
+            IntroRing.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(680)));
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(250))
+                { BeginTime = TimeSpan.FromMilliseconds(540) };
+            fade.Completed += (_, _) => LaunchIntro.Visibility = Visibility.Collapsed;
+            LaunchIntro.BeginAnimation(OpacityProperty, fade);
         }
 
         private readonly HashSet<ContextMenu> _hookedActionsMenus = new();
@@ -1108,7 +1135,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 {
                     var env = await GetSharedWebViewEnvAsync();
                     await DiscussionsWebView.EnsureCoreWebView2Async(env);
-        WebView2Optimizer.AttachDiscussionsFastMode(DiscussionsWebView.CoreWebView2, _tabSettings);
+        if (_settings.FastDiscussion)
+            WebView2Optimizer.AttachDiscussionsFastMode(DiscussionsWebView.CoreWebView2, new Services.AppSettings());
                     _discussionsWebViewReady = true;
                 }
 
@@ -2153,6 +2181,9 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (ChkConfirmBulkActions != null) ChkConfirmBulkActions.IsChecked = _settings.ConfirmBulkActions;
             if (ChkRestoreLastGame != null) ChkRestoreLastGame.IsChecked = _settings.RestoreLastGame;
             if (FindName("ChkDisconnectOnGameChange") is CheckBox disconnectChk) disconnectChk.IsChecked = _settings.DisconnectOnGameChange;
+            ChkStartLogo.IsChecked = _settings.StartLogo;
+            ChkTabSidebar.IsChecked = _settings.TabSidebar;
+            ChkFastDiscussion.IsChecked = _settings.FastDiscussion;
             ChkAutoTrack.IsChecked = _settings.AutoTrack;
         }
 
@@ -2259,6 +2290,18 @@ private async Task OpenDiscussionsInsideAreaAsync()
             GamesList.ItemContainerStyle = gameItemStyle;
         }
 
+        private void SettingsPage_Checked(object sender, RoutedEventArgs e)
+        {
+            if (PageUpdate == null) return;
+            bool all = sender == PrefAll;
+            PageTheme.Visibility = all || sender == PrefTheme ? Visibility.Visible : Visibility.Collapsed;
+            PageEffects.Visibility = PageTheme.Visibility;
+            PageGames.Visibility = all || sender == PrefGames ? Visibility.Visible : Visibility.Collapsed;
+            PageSteam.Visibility = all || sender == PrefSteam ? Visibility.Visible : Visibility.Collapsed;
+            PageUpdate.Visibility = all || sender == PrefUpdate ? Visibility.Visible : Visibility.Collapsed;
+            SettingsList.ScrollToTop();
+        }
+
         private void BtnSettings_Click(object sender, RoutedEventArgs e) { if (SettingsOverlay != null) SettingsOverlay.Visibility = Visibility.Visible; }
         private void BtnCloseSettings_Click(object sender, RoutedEventArgs e) { if (SettingsOverlay != null) SettingsOverlay.Visibility = Visibility.Collapsed; }
         private void SettingsOverlay_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) { if (SettingsOverlay != null) SettingsOverlay.Visibility = Visibility.Collapsed; }
@@ -2280,6 +2323,9 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (FindName("ChkAllowFullscreen") is CheckBox allowFullscreenChk)
                 _settings.AllowFullscreen = allowFullscreenChk.IsChecked == true;
             if (FindName("ChkDisconnectOnGameChange") is CheckBox disconnectChk) _settings.DisconnectOnGameChange = disconnectChk.IsChecked == true;
+            _settings.StartLogo = ChkStartLogo.IsChecked == true;
+            _settings.TabSidebar = ChkTabSidebar.IsChecked == true;
+            _settings.FastDiscussion = ChkFastDiscussion.IsChecked == true;
             _settings.AutoTrack = ChkAutoTrack.IsChecked == true;
             if (!_settings.AutoTrack)
             {
@@ -2372,8 +2418,10 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (UpdateProgressPanel != null) UpdateProgressPanel.Visibility = Visibility.Collapsed;
             if (UpdateProgressBar != null) UpdateProgressBar.Value = 0;
             if (UpdateProgressPercentText != null) UpdateProgressPercentText.Text = "0%";
-            if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Скачивание установщика...";
-            if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = "Новая версия Achievement Launcher готова к установке";
+            if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Скачивание обновления…";
+            if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = _pendingUpdateInfo?.Portable == true
+                ? "Файлы будут заменены в этой папке. Лаунчер перезапустится сам."
+                : "Лаунчер обновится и перезапустится. Windows может запросить разрешение.";
             if (BtnUpdateLater != null) { BtnUpdateLater.Content = "Позже"; BtnUpdateLater.IsEnabled = true; }
             if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = "Обновить сейчас"; BtnInstallUpdate.IsEnabled = true; }
             if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = true;
@@ -2392,21 +2440,32 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (BtnUpdateLater != null) BtnUpdateLater.Content = "Отменить";
             if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = false;
             if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Отменить"; BtnCheckUpdates.IsEnabled = true; }
+            string? package = null;
+            bool handedOff = false;
             try
             {
                 var progress = new Progress<int>(pct =>
                 {
-                    if (!_isDownloadingUpdate || ct.IsCancellationRequested || _updateCts?.Token != ct) return;
+                    if (!_isDownloadingUpdate || _preparingUpdate || ct.IsCancellationRequested || _updateCts?.Token != ct) return;
                     UpdateProgressBar.Value = pct;
                     UpdateProgressPercentText.Text = $"{pct}%";
                     UpdateStatusText.Text = $"Скачивание {latestVersion}: {pct}%";
                 });
-                string installerPath = await _updateService.DownloadInstallerAsync(pending, progress, ct);
+                package = await _updateService.DownloadPackageAsync(pending, progress, ct);
                 ct.ThrowIfCancellationRequested();
-                if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Запуск установщика...";
-                if (UpdateStatusText != null) UpdateStatusText.Text = "Запуск установщика...";
-                ShowToast("Запускаю установщик обновления...");
-                GitHubUpdateService.LaunchInstallerAndExit(installerPath);
+                if (_isConnectingSteam || _disconnecting || _steamLock.CurrentCount == 0 ||
+                    _autoSaveTimer?.IsEnabled == true || (IsSteamConnectedToCurrentGame() && _achievements.Any(a => a.HasLocalEdit)))
+                    throw new InvalidOperationException("Дождитесь сохранения изменений Steam и повторите обновление.");
+                _preparingUpdate = true;
+                BtnUpdateLater.IsEnabled = BtnCheckUpdates.IsEnabled = false;
+                UpdateProgressBar.Value = 100;
+                UpdateProgressPercentText.Text = "100%";
+                UpdateProgressLabel.Text = "Проверка файлов…";
+                UpdateModalSubtitle.Text = "Подготовка к автоматическому перезапуску…";
+                await GitHubUpdateService.StartUpdateAsync(package, pending);
+                handedOff = true;
+                _preparingUpdate = false;
+                Application.Current.Shutdown();
             }
             catch (OperationCanceledException)
             {
@@ -2415,11 +2474,26 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
             catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
             {
-                UpdateStatusText.Text = "Запуск установщика отменён";
+                UpdateStatusText.Text = "Обновление отменено";
                 ResetUpdateModalState();
             }
-            catch (Exception ex) { LogCrash(ex); if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}"; ShowToast($"Ошибка загрузки: {ex.Message}", isError: true); ResetUpdateModalState(); }
-            finally { _isDownloadingUpdate = false; if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Проверить"; BtnCheckUpdates.IsEnabled = true; } _updateCts?.Dispose(); _updateCts = null; }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                UpdateStatusText.Text = "Не удалось обновить приложение";
+                ResetUpdateModalState();
+                UpdateModalSubtitle.Text = ex.Message;
+                ShowToast($"Ошибка обновления: {ex.Message}", isError: true);
+            }
+            finally
+            {
+                _preparingUpdate = false;
+                _isDownloadingUpdate = false;
+                if (!handedOff && package != null) GitHubUpdateService.CleanPackage(new DirectoryInfo(System.IO.Path.GetDirectoryName(package)!).Name);
+                if (BtnCheckUpdates != null) { BtnCheckUpdates.Content = "Проверить"; BtnCheckUpdates.IsEnabled = true; }
+                _updateCts?.Dispose();
+                _updateCts = null;
+            }
         }
 
         private void BtnCloseUpdateModal_Click(object sender, RoutedEventArgs e)
@@ -4661,42 +4735,52 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 OpenSteamOrWebUrl(url);
         }
 
+        private bool _preparingUpdate;
+
+        protected override void OnClosing(CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (_preparingUpdate) e.Cancel = true;
+        }
+
         protected override void OnClosed(EventArgs e)
         {
             _closing = true;
-            SaveSettings();
-            _presenceTimer.Stop();
-            _hintTimer.Stop();
-            _gameProcessMonitorTimer?.Stop();
+            // Last resort for a blocked native call during shutdown. Only exit this process.
+            var exitGuard = new Thread(() =>
+            {
+                Thread.Sleep(TimeSpan.FromSeconds(12));
+                Environment.Exit(1);
+            }) { IsBackground = true, Name = "Launcher exit guard" };
+            exitGuard.Start();
 
-            _autoSaveTimer?.Stop();
-            _sidebarTimer?.Stop();
-            _toastTimer?.Stop();
-            _seasonTimer?.Stop();
-            _seasonStopwatch.Stop();
-            _routeVideoCts?.Cancel();
-            _routeVideoCts?.Dispose();
-            _routeView?.Dispose();
-            _youtubeView?.Dispose();
-            ReleaseVideoWebView?.Dispose();
-            DiscussionsWebView?.Dispose();
-            _videoLoadCts?.Cancel(); _videoLoadCts?.Dispose();
-            _connectCts?.Cancel(); _connectCts?.Dispose();
-            _achDetailCts?.Cancel(); _achDetailCts?.Dispose();
-            _gameTypeScanCts?.Cancel(); _gameTypeScanCts?.Dispose();
-            _iconCts?.Cancel(); _iconCts?.Dispose();
-            _detailsCts?.Cancel(); _detailsCts?.Dispose();
-            _updateCts?.Cancel(); _updateCts?.Dispose(); _updateCts = null;
+            static void Cleanup(Action action)
+            {
+                try { action(); } catch (Exception ex) { LogCrash(ex); }
+            }
 
             var session = _session;
             _session = null;
-            if (session != null)
+            if (session != null) session.Exited -= SessionExited;
+            var shutdown = SteamSession.CloseAllAsync();
+            Cleanup(SaveSettings);
+            foreach (var timer in new[] { _presenceTimer, _hintTimer, _gameProcessMonitorTimer, _autoSaveTimer,
+                         _sidebarTimer, _toastTimer, _seasonTimer })
+                if (timer != null) Cleanup(timer.Stop);
+            _seasonStopwatch.Stop();
+            foreach (var source in new[] { _routeVideoCts, _videoLoadCts, _connectCts, _achDetailCts,
+                         _gameTypeScanCts, _iconCts, _detailsCts, _updateCts })
             {
-                session.Exited -= SessionExited;
-                try { session.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
-                catch (Exception ex) { LogCrash(ex); }
+                if (source == null) continue;
+                Cleanup(source.Cancel);
+                Cleanup(source.Dispose);
             }
-
+            _updateCts = null;
+            Cleanup(() => _routeView?.Dispose());
+            Cleanup(() => _youtubeView?.Dispose());
+            Cleanup(() => ReleaseVideoWebView?.Dispose());
+            Cleanup(() => DiscussionsWebView?.Dispose());
+            Cleanup(() => shutdown.GetAwaiter().GetResult());
             base.OnClosed(e);
         }
     
@@ -4734,7 +4818,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
             if (e.Key != Key.Tab || e.IsRepeat || Keyboard.Modifiers != ModifierKeys.None ||
                 Keyboard.FocusedElement is TextBoxBase or PasswordBox ||
-                !_tabSettings.General.ToggleSidebarWithTab) return;
+                !_settings.TabSidebar) return;
 
             BtnToggleSidebar_Click(sender, e);
             e.Handled = true;

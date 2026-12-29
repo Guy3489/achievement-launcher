@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/steam-session-1.1.1]
+    branches: [main, fix/automatic-update-1.1.2]
   pull_request:
     branches: [main]
 permissions:
@@ -31,6 +31,8 @@ jobs:
       - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
       - name: Build installer and portable ZIP
         run: ./AchievementLauncher/release.ps1
+      - name: Check release hashes, Authenticode and available Microsoft Defender
+        run: ./tests/ReleaseChecks.ps1
       - name: Check Windows installation
         run: ./tests/Windows.ps1
       - uses: actions/upload-artifact@v4
@@ -42,7 +44,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.1 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.2 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -53,22 +55,24 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.1.1
+      - name: Verify and publish v1.1.2
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.1.1 · Windows x64" --notes-file - \
+          gh release create v1.1.2 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.2 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.1.1-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Выход из игры и трейлеры
+            AchievementLauncher-v1.1.2-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Обновление в один клик
 
-          - Лаунчер подключается к Steamworks через отдельный процесс. Остановка игры в Steam завершает сеанс, основное окно остаётся открытым.
-          - После ручного отключения автоопределение не подключается повторно к той же работающей игре. Если игра запросила подтверждение выхода, закройте её окно.
-          - В **Настройки → Steam** добавлен выбор источника трейлера. Доступны Авто, Steam и YouTube. Видео открывается внутри лаунчера.
+          Начиная с 1.1.2 выберите **Настройки → Система → Проверить → Обновить сейчас**. Лаунчер проверит загрузку, закроется, заменит файлы в своей папке и запустится снова. Установленная версия может запросить подтверждение Windows. Переносная версия обновляется из ZIP без запуска установщика.
 
-          Для обновления используйте **AchievementLauncher-Setup-win-x64.exe** или проверку в настройках. Для переносной версии распакуйте весь ZIP в отдельную папку.
+          Для перехода с 1.1.1 и более ранних выпусков один раз используйте прежний способ обновления. Для переносной версии распакуйте ZIP в папку лаунчера после его закрытия.
+
+          В настройках снова есть общий список «Все». Добавлены понятные подписи, переключатели заставки AL, боковой панели по Tab и быстрой загрузки обсуждений. При выходе лаунчер проверяет завершение своих процессов Steamworks.
+
+          Файлы этого выпуска без подписи издателя. Для проверки целостности приложены контрольные суммы SHA-256.
           NOTES

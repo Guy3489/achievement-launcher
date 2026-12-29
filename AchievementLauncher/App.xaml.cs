@@ -14,7 +14,11 @@ public partial class App : Application
             Shutdown(code);
             return;
         }
+        if (e.Args is ["--after-update", var ticket, var pid] && int.TryParse(pid, out int workerId))
+            _ = Services.GitHubUpdateService.CleanAfterRestartAsync(ticket, workerId);
         base.OnStartup(e);
-        new MainWindow().Show();
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
+        MainWindow = new MainWindow();
+        MainWindow.Show();
     }
 }

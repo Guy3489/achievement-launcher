@@ -17,6 +17,21 @@ internal sealed record SteamReply(List<SteamEntry>? Items = null, string? Accoun
 // Only the short-lived child loads Steamworks. The WPF window owns the other end of the pipe.
 internal sealed class SteamSession : IAsyncDisposable
 {
+    // Include workers that are still connecting or already disconnecting.
+    private static readonly HashSet<SteamSession> Sessions = new();
+    private static bool _shuttingDown;
+
+    internal static Task CloseAllAsync()
+    {
+        SteamSession[] pending;
+        lock (Sessions)
+        {
+            _shuttingDown = true;
+            pending = Sessions.ToArray();
+        }
+        return Task.WhenAll(pending.Select(s => s.DisposeAsync().AsTask()));
+    }
+
     private readonly NamedPipeServerStream _pipe;
     private readonly Process _child;
     private readonly SemaphoreSlim _channel = new(1, 1);
@@ -54,7 +69,14 @@ internal sealed class SteamSession : IAsyncDisposable
     internal static async Task<SteamSession> StartAsync(uint id, CancellationToken ct, string? executable = null)
     {
         string exe = executable ?? Path.Combine(AppContext.BaseDirectory, "AchievementLauncher.exe");
-        var session = new SteamSession(id, exe);
+        SteamSession session;
+        lock (Sessions)
+        {
+            if (_shuttingDown) throw new OperationCanceledException(ct);
+            ct.ThrowIfCancellationRequested();
+            session = new SteamSession(id, exe);
+            Sessions.Add(session);
+        }
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, session._stop.Token);
@@ -104,10 +126,15 @@ internal sealed class SteamSession : IAsyncDisposable
         finally { _channel.Release(); }
     }
 
-    private int _disposed;
-    public async ValueTask DisposeAsync()
+    private readonly object _disposeLock = new();
+    private Task? _shutdown;
+    public ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        lock (_disposeLock) return new ValueTask(_shutdown ??= StopAsync());
+    }
+
+    private async Task StopAsync()
+    {
         _stop.Cancel();
         _pipe.Dispose();
         try
@@ -118,11 +145,15 @@ internal sealed class SteamSession : IAsyncDisposable
             {
                 // Only our own unresponsive Steamworks child, never the game or Steam.
                 if (!_child.HasExited) _child.Kill();
-                await _child.WaitForExitAsync().ConfigureAwait(false);
+                await _child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
             }
         }
         catch (InvalidOperationException) { }
-        finally { _child.Dispose(); }
+        finally
+        {
+            _child.Dispose();
+            lock (Sessions) Sessions.Remove(this);
+        }
     }
 
     internal static int Serve(string key, uint id)

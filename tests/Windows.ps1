@@ -10,13 +10,16 @@ $zip = (Get-Item './dist/*.zip').FullName
 [IO.Compression.ZipFile]::ExtractToDirectory($zip, $portable)
 
 function Test-LauncherWindow([string]$Folder) {
-    $process = Start-Process -FilePath (Join-Path $Folder 'AchievementLauncher.exe') -WorkingDirectory $Folder -PassThru -WindowStyle Hidden
+    $process = Start-Process -FilePath (Join-Path $Folder 'AchievementLauncher.exe') -WorkingDirectory $Folder -PassThru
     try {
         if (!$process.WaitForInputIdle(20000)) { throw 'No input loop' }
         Start-Sleep -Seconds 3
         $process.Refresh()
         if ($process.HasExited) { throw "Launcher exited: $($process.ExitCode)" }
-        Write-Host "Startup OK: $Folder"
+        if (!$process.CloseMainWindow() -or !$process.WaitForExit(15000) -or $process.ExitCode -ne 0) { throw 'Launcher did not exit cleanly' }
+        $remaining = @(Get-Process -Name AchievementLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path $Folder 'AchievementLauncher.exe') })
+        if ($remaining.Count) { throw 'Launcher process left in background' }
+        Write-Host "Startup and clean exit OK: $Folder"
     } finally {
         if (!$process.HasExited) { $process.Kill(); $process.WaitForExit() }
         $process.Dispose()
@@ -79,10 +82,66 @@ try {
     $worker.Dispose()
 }
 Write-Host 'Steam worker entry point OK'
+function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source) {
+    $app = Join-Path $Folder 'AchievementLauncher.exe'
+    $marker = Join-Path $Folder 'Player/YouTube.html'
+    $expected = (Get-FileHash -LiteralPath $marker).Hash
+    Set-Content -LiteralPath $marker -Value 'previous build'
+    $userFile = Join-Path $Folder 'custom-user-note.txt'
+    Set-Content -LiteralPath $userFile -Value 'preserve'
+    $old = Start-Process -FilePath $app -WorkingDirectory $Folder -PassThru
+    $ticket = [guid]::NewGuid().ToString('N')
+    $work = Join-Path $env:LOCALAPPDATA "AchievementLauncher\updates\$ticket"
+    New-Item -ItemType Directory -Path $work -Force | Out-Null
+    $copy = Join-Path $work 'AchievementLauncher-Update.exe'
+    Copy-Item (Join-Path $Folder 'AchievementLauncher-Update.exe') $copy
+    $filename = if ($Mode -eq 'portable') { 'update.zip' } else { 'AchievementLauncher-Setup-win-x64.exe' }
+    Copy-Item -LiteralPath $Source -Destination (Join-Path $work $filename)
+    $hash = (Get-FileHash -LiteralPath $Source).Hash
+    $event = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,"Local\AL-Update-$ticket")
+    $helper = $null
+    try {
+        if (!$old.WaitForInputIdle(15000)) { throw 'Launcher failed to start before update' }
+        $bad = Start-Process -FilePath $copy -WorkingDirectory $work -ArgumentList "$($old.Id) $Mode $('0' * 64)" -PassThru
+        if (!$bad.WaitForExit(15000) -or $bad.ExitCode -ne 1 -or $event.WaitOne(0) -or $old.HasExited) { throw 'Corrupt update was accepted' }
+        $bad.Dispose()
+        $helper = Start-Process -FilePath $copy -WorkingDirectory $work -ArgumentList "$($old.Id) $Mode $hash" -PassThru
+        if (!$event.WaitOne(30000)) {
+            if (Test-Path "$work\error.txt") { Get-Content "$work\error.txt" }
+            throw 'Updater did not confirm preparation'
+        }
+        if ($old.HasExited -or (Get-FileHash -LiteralPath $marker).Hash -eq $expected) { throw 'Files changed before launcher exit' }
+        for ($i = 0; $i -lt 50 -and !$old.MainWindowHandle.ToInt64(); $i++) { Start-Sleep -Milliseconds 150; $old.Refresh() }
+        $old.Refresh()
+        if (!$old.CloseMainWindow() -or !$old.WaitForExit(16000)) { throw 'Original launcher did not exit' }
+        if (!$helper.WaitForExit(90000) -or $helper.ExitCode -ne 0) { throw 'Automatic update failed' }
+        if ((Get-FileHash -LiteralPath $marker).Hash -ne $expected) { throw 'Files were not replaced' }
+        if ((Get-Content -LiteralPath $userFile -Raw).Trim() -ne 'preserve') { throw 'User file changed' }
+        for ($i = 0; $i -lt 40 -and (Test-Path $work); $i++) { Start-Sleep -Milliseconds 250 }
+        $restarted = @(Get-Process -Name AchievementLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app })
+        if ($restarted.Count -ne 1 -or !$restarted[0].WaitForInputIdle(15000)) { throw 'Automatic restart failed' }
+        if (Test-Path $work) { throw 'Update temp directory still present' }
+        Write-Host "Auto-update OK ($Mode) - verification, in-place replacement, relaunch and cleanup"
+    } finally {
+        $event.Dispose()
+        foreach ($p in @($old, $helper)) {
+            if ($null -ne $p) {
+                if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+                $p.Dispose()
+            }
+        }
+        foreach ($p in @(Get-Process -Name AchievementLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app })) {
+            if (!$p.CloseMainWindow() -or !$p.WaitForExit(10000)) { $p.Kill(); $p.WaitForExit() }
+        }
+        Remove-Item -LiteralPath $userFile -Force
+    }
+}
 Test-LauncherWindow $portable
+Test-InPlaceUpdate $portable 'portable' $zip
 Invoke-SetupCheck $setup "/DIR=`"$installed`""
 Test-LauncherIcon (Join-Path $installed 'AchievementLauncher.exe')
 Test-LauncherWindow $installed
+Test-InPlaceUpdate $installed 'setup' $setup.Path
 Invoke-SetupCheck $setup ''
 $exe = Join-Path $installed 'AchievementLauncher.exe'
 foreach ($file in Get-ChildItem $portable -Recurse -File) {

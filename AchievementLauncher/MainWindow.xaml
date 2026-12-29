@@ -1208,7 +1208,7 @@
 						<StackPanel VerticalAlignment="Center">
 							<TextBlock Text="Настройки" FontSize="19" FontWeight="SemiBold"
                                        Foreground="{DynamicResource TextPrimary}"/>
-							<TextBlock Text="Изменения сохраняются автоматически" FontSize="11.5"
+							<TextBlock Text="Все изменения сохраняются сразу. Для быстрого перехода выберите раздел." FontSize="11.5"
                                        Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
 						</StackPanel>
 						<Button Grid.Column="1" Content="✕" Style="{StaticResource CloseIconButton}"
@@ -1216,15 +1216,17 @@
 					</Grid>
 
                     <DockPanel Grid.Row="1" Margin="0,0,0,12">
-                        <UniformGrid DockPanel.Dock="Top" Columns="4" Margin="0,0,0,12">
-                            <RadioButton x:Name="PrefTheme" Content="Вид" IsChecked="True" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
-                            <RadioButton x:Name="PrefGames" Content="Библиотека" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
-                            <RadioButton x:Name="PrefSteam" Content="Steam" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
-                            <RadioButton x:Name="PrefUpdate" Content="Система" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                        <UniformGrid DockPanel.Dock="Top" Columns="5" Margin="0,0,0,12">
+                            <RadioButton x:Name="PrefAll" Content="Все" IsChecked="True" Checked="SettingsPage_Checked" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                            <RadioButton x:Name="PrefTheme" Content="Оформление" Checked="SettingsPage_Checked" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                            <RadioButton x:Name="PrefGames" Content="Библиотека" Checked="SettingsPage_Checked" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                            <RadioButton x:Name="PrefSteam" Content="Steam" Checked="SettingsPage_Checked" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
+                            <RadioButton x:Name="PrefUpdate" Content="Система" Checked="SettingsPage_Checked" GroupName="SettingsPages" Style="{StaticResource DarkRadioTabStyle}"/>
                         </UniformGrid>
-                        <Grid>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefTheme, Converter={StaticResource BoolToVisConverter}}">
-                            <StackPanel>
+                        <ScrollViewer x:Name="SettingsList" VerticalScrollBarVisibility="Auto" Padding="0,1,8,0">
+                          <StackPanel>
+                            <StackPanel x:Name="PageTheme">
+                                <TextBlock Text="Оформление и эффекты" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
 								<Grid>
@@ -1257,20 +1259,150 @@
                                     <CheckBox x:Name="ChkReducedMotion" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Меньше движения" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="Меньше движения" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Отключить сезонные эффекты и анимацию панели" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                        <TextBlock Text="Отключить заставку, движение панели и сезонные эффекты" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
-                                    <CheckBox x:Name="ChkAllowFullscreen" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Разворачивать окно" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <CheckBox x:Name="ChkStartLogo" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Анимация логотипа AL" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Разворачивать окно" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Разрешить разворачивание на весь экран" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                        <TextBlock Text="Анимация логотипа AL" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Короткая заставка при запуске. «Меньше движения» отключает её." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
-							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkAllowFullscreen" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Разрешить полный экран" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Разрешить полный экран" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Открывать окно на весь экран двойным щелчком по заголовку" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+							                            </StackPanel>
+                            <StackPanel x:Name="PageGames">
+                                <TextBlock Text="Библиотека и достижения" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkRestoreLastGame" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Продолжить с последней игры" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Продолжить с последней игры" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="При запуске лаунчера открыть карточку последней игры" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkTabSidebar" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Боковая панель по Tab" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Боковая панель по Tab" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Открывать и скрывать список игр клавишей Tab" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkCompactGames" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Компактный список" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Компактный список" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Уменьшить отступы между играми" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkShowAppIds" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Показывать номер игры в Steam" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Показывать номер игры в Steam" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Номер появится под названием игры в библиотеке" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkShowAchDescriptions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Описания достижений" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Описания достижений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Показывать условия получения прямо в списке" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkPinAchievementsToTop" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Закреплённые достижения сверху" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Закреплённые достижения сверху" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Поднимать отмеченные достижения наверх" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            </StackPanel>
+                            <StackPanel x:Name="PageSteam">
+                                <TextBlock Text="Steam и трейлеры" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <ComboBox x:Name="TrailerSourceBox" DockPanel.Dock="Right" Style="{StaticResource ThemeComboBoxStyle}" Height="34" Width="140" SelectionChanged="TrailerSource_Changed" AutomationProperties.Name="Источник трейлера">
+                                        <ComboBoxItem Content="Авто" Tag="auto"/>
+                                        <ComboBoxItem Content="Steam" Tag="steam"/>
+                                        <ComboBoxItem Content="YouTube" Tag="youtube"/>
+                                    </ComboBox>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Источник трейлера" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="«Авто» сначала пробует Steam. Если видео не загрузится, в этом же окне откроется плеер YouTube." Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkAutoTrack" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Следить за запущенной игрой" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Следить за запущенной игрой" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Когда вы играете, показывать следующую цель в списке достижений" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkConfirmBulkActions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Спрашивать перед сбросом достижений" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Спрашивать перед сбросом достижений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Защищает от случайного сброса всех достижений игры" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkDisconnectOnGameChange" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Отключаться при смене игры" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Отключаться при смене игры" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Закрывать подключение к предыдущей игре при выборе другой. Сама игра продолжит работать." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkFastDiscussion" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Быстрая загрузка обсуждений" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Быстрая загрузка обсуждений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Не загружать аватары и видео. Вступит в силу после перезапуска." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkOpenLinksInSteam" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Ссылки через Steam" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="Ссылки через Steam" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Открывать внешние страницы Steam в клиенте" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            </StackPanel>
+                            <StackPanel x:Name="PageEffects">
+                                <TextBlock Text="Плавность и качество изображения" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
 								<Grid>
 									<Grid.ColumnDefinitions>
@@ -1278,9 +1410,9 @@
 										<ColumnDefinition Width="168"/>
 									</Grid.ColumnDefinitions>
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-										<TextBlock Text="FPS эффектов" FontSize="13" FontWeight="SemiBold"
+										<TextBlock Text="Плавность эффектов" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimary}"/>
-										<TextBlock Text="Для слабых ПК поставьте 30" FontSize="11"
+										<TextBlock Text="30 кадров в секунду снизят нагрузку на компьютер" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
 									</StackPanel>
 									<ComboBox x:Name="FpsComboBox" Grid.Column="1" Height="30" FontSize="12"
@@ -1301,9 +1433,9 @@
 										<ColumnDefinition Width="168"/>
 									</Grid.ColumnDefinitions>
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-										<TextBlock Text="Плотность частиц" FontSize="13" FontWeight="SemiBold"
+										<TextBlock Text="Количество частиц" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimary}"/>
-										<TextBlock Text="Снижает нагрузку на GPU/CPU" FontSize="11"
+										<TextBlock Text="Чем меньше частиц, тем ниже нагрузка" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
 									</StackPanel>
 									<ComboBox x:Name="ParticleDensityComboBox" Grid.Column="1" Height="30" FontSize="12"
@@ -1324,7 +1456,7 @@
 										<ColumnDefinition Width="168"/>
 									</Grid.ColumnDefinitions>
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-										<TextBlock Text="Масштабирование картинок" FontSize="13" FontWeight="SemiBold"
+										<TextBlock Text="Качество картинок" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimary}"/>
 										<TextBlock Text="Баннеры и иконки достижений" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
@@ -1332,117 +1464,14 @@
 									<ComboBox x:Name="BitmapQualityComboBox" Grid.Column="1" Height="30" FontSize="12"
                                               Style="{StaticResource ThemeComboBoxStyle}" VerticalAlignment="Center"
                                               SelectionChanged="BitmapQualityComboBox_SelectionChanged">
-										<ComboBoxItem Tag="low" Content="Быстрое (слабый ПК)"/>
-										<ComboBoxItem Tag="high" Content="Чёткое (HighQuality)"/>
+										<ComboBoxItem Tag="low" Content="Быстрая загрузка"/>
+										<ComboBoxItem Tag="high" Content="Высокое"/>
 									</ComboBox>
 								</Grid>
 							</Border>
                             </StackPanel>
-                        </ScrollViewer>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefGames, Converter={StaticResource BoolToVisConverter}}">
-                            <StackPanel>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkRestoreLastGame" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Продолжить с последней игры" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Продолжить с последней игры" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Открывать её при следующем запуске" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkCompactGames" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Компактный список" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Компактный список" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Уменьшить отступы между играми" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkShowAppIds" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="AppID в списке" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="AppID в списке" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Показывать номер Steam под названием игры" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkShowAchDescriptions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Описания достижений" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Описания достижений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Показывать условия получения прямо в списке" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkPinAchievementsToTop" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Закреплённые в начале" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Закреплённые в начале" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Поднимать отмеченные достижения наверх" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            </StackPanel>
-                        </ScrollViewer>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefSteam, Converter={StaticResource BoolToVisConverter}}">
-                            <StackPanel>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <ComboBox x:Name="TrailerSourceBox" DockPanel.Dock="Right" Style="{StaticResource ThemeComboBoxStyle}" Height="34" Width="140" SelectionChanged="TrailerSource_Changed" AutomationProperties.Name="Источник трейлера">
-                                        <ComboBoxItem Content="Авто" Tag="auto"/>
-                                        <ComboBoxItem Content="Steam" Tag="steam"/>
-                                        <ComboBoxItem Content="YouTube" Tag="youtube"/>
-                                    </ComboBox>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Источник трейлера" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
-                                        <TextBlock Text="В режиме «Авто» после сбоя Steam лаунчер ищет трейлер на YouTube." Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkAutoTrack" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Следить за запущенной игрой" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Следить за запущенной игрой" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Определять игру, подключать Steamworks и подсказывать следующую цель" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkConfirmBulkActions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Подтверждать сброс" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Подтверждать сброс" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Спрашивать перед сбросом всех достижений" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkDisconnectOnGameChange" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Отключаться при смене игры" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Отключаться при смене игры" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Завершать предыдущий сеанс Steamworks" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkOpenLinksInSteam" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Ссылки через Steam" Checked="SettingChanged" Unchecked="SettingChanged"/>
-                                    <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Ссылки через Steam" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Открывать внешние страницы Steam в клиенте" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            </StackPanel>
-                        </ScrollViewer>
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0,1,8,0" Visibility="{Binding IsChecked, ElementName=PrefUpdate, Converter={StaticResource BoolToVisConverter}}">
-                            <StackPanel>
+                            <StackPanel x:Name="PageUpdate">
+                                <TextBlock Text="Система" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,8">
 								<Grid>
@@ -1463,8 +1492,8 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="Очистить" Style="{StaticResource BtnSecondaryAction}" Width="104" Height="30" Click="BtnClearIconCache_Click"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Кэш изображений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Удалить загруженные значки достижений" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                        <TextBlock Text="Обновить значки достижений" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Очистить кэш, если значки не отображаются" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
@@ -1472,14 +1501,14 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="Сбросить" Style="{StaticResource BtnDangerAction}" Width="104" Height="30" Click="BtnResetSettings_Click"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="Исходные настройки" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Вернуть настройки по умолчанию. Маршруты сохранятся." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                        <TextBlock Text="Сбросить настройки лаунчера" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock Text="Вернуть исходные значения. Достижения и маршруты сохранятся." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             </StackPanel>
+                          </StackPanel>
                         </ScrollViewer>
-                        </Grid>
                     </DockPanel>
                     <DockPanel Grid.Row="2">
                         <Button Content="Готово" DockPanel.Dock="Right" Width="120" Style="{StaticResource ConnectAction}" Click="BtnCloseSettings_Click"/>
@@ -1744,5 +1773,35 @@
 				<TextBlock x:Name="ToastText" Text="Кеш иконок очищен" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center"/>
 			</StackPanel>
 		</Border>
+        <Grid x:Name="LaunchIntro" Grid.ColumnSpan="2" Panel.ZIndex="110" Visibility="Collapsed"
+              Background="{DynamicResource BgMain}" IsHitTestVisible="False">
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Width="240" Height="218">
+                <Ellipse Width="150" Height="150" Margin="0,0,0,36" Opacity="0.35">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#349EFF" Offset="0"/>
+                            <GradientStop Color="#00349EFF" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Border x:Name="IntroRing" Width="112" Height="112" CornerRadius="26" Margin="0,0,0,36"
+                        BorderThickness="1.5" RenderTransformOrigin="0.5,0.5">
+                    <Border.BorderBrush>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#63FFD2" Offset="0"/>
+                            <GradientStop Color="#339EFF" Offset="0.55"/>
+                            <GradientStop Color="#9E86FF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.BorderBrush>
+                    <Border.RenderTransform><ScaleTransform x:Name="IntroPulse"/></Border.RenderTransform>
+                </Border>
+                <Image Width="112" Height="112" Margin="0,0,0,36" RenderOptions.BitmapScalingMode="HighQuality"
+                       Source="/AchievementLauncher;component/Assets/AchievementLauncher.ico" RenderTransformOrigin="0.5,0.5">
+                    <Image.RenderTransform><ScaleTransform x:Name="IntroScale"/></Image.RenderTransform>
+                </Image>
+                <TextBlock Text="Achievement Launcher" VerticalAlignment="Bottom" Margin="0,0,0,19" HorizontalAlignment="Center"
+                           FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+            </Grid>
+        </Grid>
 	</Grid>
 </Window>

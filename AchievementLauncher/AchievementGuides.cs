@@ -121,7 +121,10 @@ internal sealed class AchievementGuides(HttpClient client)
             .Append($"{target.Game} {target.Names.Last()} trophy achievement").Distinct().Take(3);
         foreach (var query in queries)
         {
-            string page = await Page("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(query), ct).ConfigureAwait(false);
+            string page;
+            try { page = await Page("https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(query), ct).ConfigureAwait(false); }
+            catch (Exception ex) when (!ct.IsCancellationRequested && RankClips(target, clips).Count > 0 &&
+                ex is HttpRequestException or System.IO.IOException or OperationCanceledException) { break; }
             var results = YouTubeClip.ReadResults(page);
             if (results.Count == 0 && !page.Contains("ytInitialData"))
             {

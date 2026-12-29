@@ -173,6 +173,36 @@
 			</Style.Triggers>
 		</Style>
 
+        <!-- Quiet, theme-aware controls for the achievement list only. -->
+        <Style x:Key="AchievementAction" TargetType="Button" BasedOn="{StaticResource ActionBtnBase}">
+            <Setter Property="Background" Value="{DynamicResource BgElevated}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextDescription}"/>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource BgHover}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource TextSecondary}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource BgMain}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="AchievementSave" TargetType="Button" BasedOn="{StaticResource AchievementAction}">
+            <Setter Property="Background" Value="{DynamicResource BgSelected}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+        </Style>
+        <Style x:Key="AchievementReset" TargetType="Button" BasedOn="{StaticResource AchievementAction}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="#AA7379"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
 		<Style x:Key="BtnDangerAction" TargetType="Button" BasedOn="{StaticResource ActionBtnBase}">
 			<Setter Property="Background" Value="#2A191D"/>
 			<Setter Property="BorderBrush" Value="#69313A"/>
@@ -608,6 +638,7 @@
         </Style>
 	</Window.Resources>
 
+	<Grid x:Name="WindowViewport" UseLayoutRounding="True">
 	<Grid x:Name="RootLayoutGrid">
 		<Grid.LayoutTransform>
 			<ScaleTransform x:Name="RootScaleTransform" ScaleX="1" ScaleY="1"/>
@@ -1082,9 +1113,9 @@
 
 					<Border x:Name="AchievementsBottomBar" Grid.Row="2" Padding="10,7">
                         <DockPanel LastChildFill="False">
-                            <Button x:Name="BtnLockAll" DockPanel.Dock="Left" Content="Сбросить все" Style="{StaticResource BtnDangerAction}" Height="32" Click="BtnLockAll_Click"/>
-                            <Button x:Name="BtnSave" DockPanel.Dock="Right" Content="Сохранить в Steam" Style="{StaticResource BtnPrimarySaveAction}" Height="32" Click="BtnSave_Click"/>
-                            <Button x:Name="BtnUnlockAll" DockPanel.Dock="Right" Content="Открыть все" Style="{StaticResource BtnSecondaryAction}" Height="32" Margin="0,0,8,0" Click="BtnUnlockAll_Click"/>
+                            <Button x:Name="BtnLockAll" DockPanel.Dock="Left" Content="Сбросить все" Style="{StaticResource AchievementReset}" Height="32" Click="BtnLockAll_Click"/>
+                            <Button x:Name="BtnSave" DockPanel.Dock="Right" Content="Сохранить в Steam" Style="{StaticResource AchievementSave}" Height="32" Click="BtnSave_Click"/>
+                            <Button x:Name="BtnUnlockAll" DockPanel.Dock="Right" Content="Открыть все" Style="{StaticResource AchievementAction}" Height="32" Margin="0,0,8,0" Click="BtnUnlockAll_Click"/>
                         </DockPanel>
 					</Border>
 				</Grid>
@@ -1827,5 +1858,6 @@
                 </StackPanel>
             </Grid>
         </Grid>
+	</Grid>
 	</Grid>
 </Window>

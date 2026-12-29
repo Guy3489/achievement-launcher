@@ -601,6 +601,9 @@ namespace AchievementLauncher
         public MainWindow()
         {
             InitializeComponent();
+            var workArea = SystemParameters.WorkArea;
+            Width = Math.Min(Width, workArea.Width);
+            Height = Math.Min(Height, workArea.Height);
             DataContext = this;
             foreach (var dir in new[] { IconsCacheDir, RarityCacheDir, DetailsCacheDir })
             {
@@ -624,6 +627,7 @@ namespace AchievementLauncher
             SizeChanged += MainWindow_SizeChanged;
             StateChanged += MainWindow_StateChanged;
             SourceInitialized += (_, _) => ApplyWindowMaximizePolicy();
+            WindowViewport.SizeChanged += (_, _) => UpdateFullscreenScaling();
             Loaded += (_, _) => UpdateFullscreenScaling();
 
             Application.Current.DispatcherUnhandledException += (_, args) =>
@@ -795,6 +799,7 @@ namespace AchievementLauncher
         }
 
         private const int GwlStyle = -16;
+        private const int WsThickFrame = 0x00040000; // WS_THICKFRAME enables dragging borders and corners.
         private const int WsMaximizeBox = 0x00010000;
         private const uint SwpNoSize = 0x0001;
         private const uint SwpNoMove = 0x0002;
@@ -821,7 +826,7 @@ namespace AchievementLauncher
             if (hwnd == IntPtr.Zero) return;
 
             int style = GetWindowLong(hwnd, GwlStyle);
-            int newStyle = allow ? (style | WsMaximizeBox) : (style & ~WsMaximizeBox);
+            int newStyle = (allow ? (style | WsMaximizeBox) : (style & ~WsMaximizeBox)) & ~WsThickFrame;
             if (newStyle != style)
             {
                 SetWindowLong(hwnd, GwlStyle, newStyle);
@@ -1986,18 +1991,20 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private void UpdateFullscreenScaling()
         {
-            if (RootLayoutGrid == null || ActualWidth <= 0 || ActualHeight <= 0) return;
-            double scale = 1.0;
-            if (WindowState == WindowState.Maximized)
-            {
-                double target = Math.Min(ActualWidth / BaseWidth, ActualHeight / BaseHeight);
-                scale = Math.Clamp(1.0 + (target - 1.0) * 0.45, 1.0, MaxFullscreenScale);
-            }
-            if (RootLayoutGrid.LayoutTransform is ScaleTransform st) { st.ScaleX = scale; st.ScaleY = scale; }
-            else RootLayoutGrid.LayoutTransform = new ScaleTransform(scale, scale);
+            if (WindowViewport == null || RootLayoutGrid == null) return;
+            FitViewport(WindowViewport.ActualWidth, WindowViewport.ActualHeight, WindowState == WindowState.Maximized);
+        }
 
-            if (scale > 1.0001) { RootLayoutGrid.Width = ActualWidth / scale; RootLayoutGrid.Height = ActualHeight / scale; }
-            else { RootLayoutGrid.ClearValue(WidthProperty); RootLayoutGrid.ClearValue(HeightProperty); }
+        // WPF's content area excludes the title bar and frame. Let the grid stretch inside it
+        // instead of sizing the content to the outer window and clipping the bottom actions.
+        internal void FitViewport(double width, double height, bool maximized)
+        {
+            if (width <= 0 || height <= 0) return;
+            double inset = maximized ? 12 : 0;
+            double target = Math.Min(width / BaseWidth, (height - inset) / BaseHeight);
+            double scale = maximized ? Math.Clamp(1 + (target - 1) * 0.45, 1, MaxFullscreenScale) : 1;
+            RootLayoutGrid.Margin = new Thickness(0, 0, 0, inset);
+            RootScaleTransform.ScaleX = RootScaleTransform.ScaleY = scale;
         }
 
         private static string GetCurrentSeasonKey() => DateTime.Now.Month switch

@@ -6,6 +6,9 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 
+[System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+static extern int ReadWindowStyle(IntPtr hwnd, int index);
+
 static void Check(bool ok, string name)
 {
     if (!ok) throw new Exception(name);
@@ -112,6 +115,34 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
     {
         var app = new System.Windows.Application();
         var w = new MainWindow();
+        w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
+        var handle = new System.Windows.Interop.WindowInteropHelper(w).EnsureHandle();
+        foreach (bool allow in new[] { false, true, false })
+        {
+            w.ChkAllowFullscreen.IsChecked = allow;
+            int style = ReadWindowStyle(handle, -16);
+            Check((style & 0x40000) == 0 && (style & 0x20000) != 0 && ((style & 0x10000) != 0) == allow,
+                "fixed window frame, minimize allowed, maximize " + allow);
+        }
+        Check(w.BtnSave.Background == w.FindResource("BgSelected") && w.BtnLockAll.Background == w.FindResource("BgElevated") &&
+            w.BtnUnlockAll.Background == w.FindResource("BgElevated"), "neutral achievement actions");
+        w.SettingsOverlay.Visibility = System.Windows.Visibility.Collapsed;
+        w.LaunchIntro.Visibility = System.Windows.Visibility.Collapsed;
+        foreach (var (width, height) in new[] { (1366, 680), (1920, 1000), (2560, 1360), (1280, 640) })
+        {
+            var size = new System.Windows.Size(width, height);
+            w.FitViewport(width, height, true);
+            w.WindowViewport.Measure(size);
+            w.WindowViewport.Arrange(new System.Windows.Rect(size));
+            foreach (var button in new[] { w.BtnSave, w.BtnUnlockAll, w.BtnLockAll })
+            {
+                var bottom = button.TranslatePoint(new System.Windows.Point(0, button.ActualHeight), w.WindowViewport).Y;
+                Check(button.ActualHeight > 0 && bottom > 0 && bottom <= height - 12,
+                    $"bottom bar {button.Name} at {width}x{height}: {bottom}");
+            }
+        }
+        w.FitViewport(1140, 680, false);
+        Check(w.RootLayoutGrid.Margin.Bottom == 0 && w.RootScaleTransform.ScaleY == 1, "normal window spacing restored");
         w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
         var pages = new[] { w.PageTheme, w.PageGames, w.PageSteam, w.PageUpdate, w.PageEffects };
         foreach (var (tab, expected) in new[] { (w.PrefTheme, 2), (w.PrefGames, 1), (w.PrefSteam, 1), (w.PrefUpdate, 1), (w.PrefAll, 5) })

@@ -385,6 +385,7 @@ namespace AchievementLauncher
 
         private sealed class CachedGameDetails
         {
+            public uint ParentStoreId { get; set; }
             public string? Name { get; set; }
             public string? Developer { get; set; }
             public string? ReleaseDate { get; set; }
@@ -2836,7 +2837,56 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _ = ClassifyLibraryGamesAsync(_allGames.ToList(), _gameTypeScanCts.Token);
         }
 
+        private bool _catalogScanning;
+
         private async Task ClassifyLibraryGamesAsync(List<SteamGame> games, CancellationToken ct)
+        {
+            _catalogScanning = true;
+            try
+            {
+                var unknown = games.Where(g => string.IsNullOrEmpty(g.StoreType) || IsPlaceholderGameName(g.Name, g.AppId))
+                    .OrderByDescending(g => g == _currentGame).ThenByDescending(g => IsPlaceholderGameName(g.Name, g.AppId))
+                    .ThenByDescending(g => g.IsInstalled).ToArray();
+                int emptyBatches = 0;
+                foreach (var group in unknown.Chunk(32))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var batch = await SteamCatalog.Browse(_iconHttpClient, group.Select(g => g.AppId), "russian", ct);
+                    if (ct.IsCancellationRequested || _closing) return;
+                    if (batch.Count == 0)
+                    {
+                        if (++emptyBatches >= 2) break;
+                        continue;
+                    }
+                    emptyBatches = 0;
+                    var changed = new List<SteamGame>();
+                    foreach (var game in group)
+                    {
+                        if (!batch.TryGetValue(game.AppId, out var item)) continue;
+                        SteamCatalog.Apply(game, item);
+                        changed.Add(game);
+                        if (game == _currentGame && !_bannerCache.ContainsKey(game.AppId))
+                            _ = LoadBannerAsync(game);
+                    }
+                    RefreshGamesListPreservingView();
+                    LibraryStatusText.Text = BuildLibrarySummaryText();
+                    await Task.Run(() =>
+                    {
+                        foreach (var game in changed)
+                        {
+                            if (ct.IsCancellationRequested) break;
+                            SteamGameLoader.SaveCachedMetadata(game);
+                        }
+                    }, ct);
+                }
+                await ClassifyRemainingAsync(games, ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex) { LogCrash(ex); }
+            finally { if (!ct.IsCancellationRequested) _catalogScanning = false; }
+        }
+
+        private async Task ClassifyRemainingAsync(List<SteamGame> games, CancellationToken ct)
         {
             using var throttle = new SemaphoreSlim(3, 3);
             var pending = games
@@ -2993,7 +3043,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private void GamesList_ScrollChanged(object sender, ScrollChangedEventArgs e)
         {
-            if (GamesList == null || (Math.Abs(e.VerticalChange) < 0.1 && Math.Abs(e.ExtentHeightChange) < 0.1))
+            if (_catalogScanning || GamesList == null || (Math.Abs(e.VerticalChange) < 0.1 && Math.Abs(e.ExtentHeightChange) < 0.1))
                 return;
 
             var panel = FindVisualChild<VirtualizingStackPanel>(GamesList);
@@ -3131,7 +3181,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             string value = name.Trim();
 
-            return value.Equals($"Игра (AppID {appId})", StringComparison.OrdinalIgnoreCase)
+            return SteamGameLoader.IsPlaceholderName(value)
+                || value.Equals($"Игра (AppID {appId})", StringComparison.OrdinalIgnoreCase)
                 || value.StartsWith("Игра (AppID ", StringComparison.OrdinalIgnoreCase)
                 || value.StartsWith("appid_", StringComparison.OrdinalIgnoreCase)
                 || value.Equals("Ошибка веб-страницы", StringComparison.OrdinalIgnoreCase)
@@ -3142,6 +3193,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private void CurrentGame_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (e.PropertyName != nameof(SteamGame.Name) &&
+                e.PropertyName != nameof(SteamGame.HeaderImageUrl) &&
                 e.PropertyName != nameof(SteamGame.ShortDescription) &&
                 e.PropertyName != nameof(SteamGame.Developer) &&
                 e.PropertyName != nameof(SteamGame.ReleaseDate) &&
@@ -3155,8 +3207,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
             Action refresh = () =>
             {
-                if (_currentGame?.AppId != game.AppId)
+                if (_currentGame != game || _closing)
                     return;
+                if (e.PropertyName == nameof(SteamGame.HeaderImageUrl))
+                {
+                    if (!_bannerCache.ContainsKey(game.AppId)) _ = LoadBannerAsync(game);
+                    return;
+                }
 
                 if (SelectedGameTitle != null)
                 {
@@ -3473,6 +3530,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                         !string.IsNullOrWhiteSpace(cached.ShortDescription) &&
                         cached.StoreFacts != null && !string.IsNullOrWhiteSpace(cached.StoreType))
                     {
+                        game.ParentStoreId = cached.ParentStoreId;
                         game.StoreFacts = cached.StoreFacts;
                         game.StoreType = cached.StoreType;
                         if (!string.IsNullOrWhiteSpace(cached.Name)) game.Name = cached.Name;
@@ -3487,56 +3545,78 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 catch { }
             }
 
-            foreach (string lang in new[] { "russian", "english" })
+            bool triedCatalog = false;
+            for (int attempt = 0; attempt < 3; attempt++)
             {
+                ct.ThrowIfCancellationRequested();
+                uint pageId = game.DescriptionAppId;
+                bool parent = pageId != game.AppId;
+                string lang = attempt == 0 || (parent && attempt == 1) ? "russian" : "english";
                 try
                 {
+                    using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    requestTimeout.CancelAfter(TimeSpan.FromSeconds(4));
                     string raw = await _iconHttpClient.GetStringAsync(
-                        $"https://store.steampowered.com/api/appdetails?appids={game.AppId}&l={lang}", ct);
+                        $"https://store.steampowered.com/api/appdetails?appids={pageId}&l={lang}", requestTimeout.Token);
                     using var doc = JsonDocument.Parse(raw);
-                    if (doc.RootElement.TryGetProperty(game.AppId.ToString(), out var appNode) &&
-                        appNode.TryGetProperty("success", out var succ) && succ.GetBoolean() &&
-                        appNode.TryGetProperty("data", out var data))
+                    if (doc.RootElement.TryGetProperty(pageId.ToString(), out var appNode) &&
+                        appNode.TryGetProperty("success", out var succ) && succ.ValueKind == JsonValueKind.True &&
+                        appNode.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object)
                     {
-                        game.StoreFacts = ParseStoreFacts(data);
-                        var movies = Trailer.ParseAll(raw, game.AppId);
-                        if (movies.Length > 0 && _currentGame == game)
-                            RememberMovies(game.AppId, movies);
-                        if (data.TryGetProperty("type", out var typeEl) && string.IsNullOrWhiteSpace(game.StoreType))
-                            game.StoreType = typeEl.GetString()?.ToLowerInvariant() ?? string.Empty;
-                        if (data.TryGetProperty("name", out var nameEl))
+                        ct.ThrowIfCancellationRequested();
+                        if (!parent)
                         {
-                            string? storeName = nameEl.GetString()?.Trim();
-                            if (!string.IsNullOrWhiteSpace(storeName) &&
-                                !IsPlaceholderGameName(storeName, game.AppId))
-                            {
-                                game.Name = storeName;
-                            }
+                            if (data.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String)
+                                game.StoreType = type.GetString()?.ToLowerInvariant() ?? "";
+                            SteamGameLoader.ReadDemoParent(game, data);
+                            if (data.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String &&
+                                !IsPlaceholderGameName(name.GetString(), game.AppId))
+                                game.Name = name.GetString()!.Trim();
                         }
-                        if (data.TryGetProperty("short_description", out var descEl) && !string.IsNullOrWhiteSpace(descEl.GetString()))
-                            game.ShortDescription = WebUtility.HtmlDecode(descEl.GetString() ?? string.Empty).Trim();
-                        if (data.TryGetProperty("header_image", out var imgEl) && !string.IsNullOrWhiteSpace(imgEl.GetString()))
-                            game.HeaderImageUrl = imgEl.GetString()!;
-                        if (data.TryGetProperty("developers", out var devsEl) && devsEl.ValueKind == JsonValueKind.Array && devsEl.GetArrayLength() > 0 && string.IsNullOrWhiteSpace(game.Developer))
-                            game.Developer = devsEl[0].GetString() ?? string.Empty;
-                        if (data.TryGetProperty("release_date", out var relEl) && relEl.TryGetProperty("date", out var dateEl) && string.IsNullOrWhiteSpace(game.ReleaseDate))
-                            game.ReleaseDate = dateEl.GetString() ?? string.Empty;
-
-                        if (!string.IsNullOrWhiteSpace(game.ShortDescription))
-                            break;
+                        if (data.TryGetProperty("short_description", out var desc) && desc.ValueKind == JsonValueKind.String &&
+                            !string.IsNullOrWhiteSpace(desc.GetString()))
+                            game.ShortDescription = WebUtility.HtmlDecode(desc.GetString()!).Trim();
+                        if (data.TryGetProperty("header_image", out var img) && img.ValueKind == JsonValueKind.String &&
+                            !string.IsNullOrWhiteSpace(img.GetString()))
+                            game.HeaderImageUrl = img.GetString()!;
+                        if (data.TryGetProperty("developers", out var devs) && devs.ValueKind == JsonValueKind.Array &&
+                            devs.GetArrayLength() > 0 && devs[0].ValueKind == JsonValueKind.String)
+                            game.Developer = devs[0].GetString();
+                        if (!parent && data.TryGetProperty("release_date", out var rel) && rel.ValueKind == JsonValueKind.Object &&
+                            rel.TryGetProperty("date", out var date) && date.ValueKind == JsonValueKind.String)
+                            game.ReleaseDate = date.GetString();
+                        game.StoreFacts = ParseStoreFacts(data);
+                        if (!parent && _currentGame == game)
+                        {
+                            var movies = Trailer.ParseAll(raw, game.AppId);
+                            if (movies.Length > 0) RememberMovies(game.AppId, movies);
+                        }
+                        if (game.DescriptionAppId == pageId && !string.IsNullOrWhiteSpace(game.ShortDescription) &&
+                            !IsPlaceholderGameName(game.Name, game.AppId)) break;
                     }
                 }
-                catch { }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+                catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException) { }
+                if (!triedCatalog && game.DescriptionAppId == game.AppId &&
+                    (IsPlaceholderGameName(game.Name, game.AppId) || string.IsNullOrEmpty(game.StoreType) || game.IsDemo))
+                {
+                    triedCatalog = true;
+                    await SteamGameLoader.RecoverIdentityAsync(game, ct);
+                }
+                if (attempt >= 1 && pageId == game.DescriptionAppId && lang == "english") break;
             }
+            ct.ThrowIfCancellationRequested();
 
             if (IsPlaceholderGameName(game.Name, game.AppId))
                 game.Name = $"Игра (AppID {game.AppId})";
 
             if (!IsPlaceholderGameName(game.Name, game.AppId))
             {
-                game.DetailsLoaded = true;
+                game.DetailsLoaded = !string.IsNullOrWhiteSpace(game.StoreType) && game.StoreFacts != null;
+                if (!game.DetailsLoaded || string.IsNullOrWhiteSpace(game.ShortDescription)) return;
                 var toCache = new CachedGameDetails
                 {
+                    ParentStoreId = game.ParentStoreId,
                     Name = game.Name,
                     Developer = game.Developer,
                     ReleaseDate = game.ReleaseDate,
@@ -3569,10 +3649,8 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
                 linkedCts.CancelAfter(TimeSpan.FromSeconds(15));
 
-                if (IsPlaceholderGameName(game.Name, game.AppId))
-                    await RefreshGameNameAsync(game, linkedCts.Token);
-                else
-                    await FetchStoreDetailsFastAsync(game, linkedCts.Token);
+                // The selected card must complete its own load even when the sidebar is already resolving a name.
+                await FetchStoreDetailsFastAsync(game, linkedCts.Token);
 
                 if (ct.IsCancellationRequested ||
                     _lastSelectedAppId != game.AppId)

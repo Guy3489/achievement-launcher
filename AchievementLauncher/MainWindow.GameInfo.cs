@@ -96,7 +96,9 @@ public partial class MainWindow
                 "Дополнения" => "DLC", "Языки" => "Languages",
                 _ => pair.Key.Replace(" · минимум", " · minimum").Replace(" · рекомендовано", " · recommended")
             }, pair.Value)).ToList() : rows;
-        SpecsStatus.Text = loading ? (UiLanguage.English ? "Loading store data…" : "Загрузка данных магазина…") : game.StoreFacts?.Count > 0
+        SpecsStatus.Text = !loading && game.DescriptionAppId != game.AppId && game.StoreFacts?.Count > 0
+            ? (UiLanguage.English ? "Demo · Details from the full game’s Steam page." : "Демо · Сведения со страницы полной игры в Steam.")
+            : loading ? (UiLanguage.English ? "Loading store data…" : "Загрузка данных магазина…") : game.StoreFacts?.Count > 0
             ? (UiLanguage.English ? "Source: Steam. Only published details are shown." : "Источник — Steam. Показаны сведения, опубликованные для этой игры.")
             : (UiLanguage.English ? "Details unavailable. Check the store page." : "Дополнительные сведения недоступны. Проверьте страницу магазина.");
     }

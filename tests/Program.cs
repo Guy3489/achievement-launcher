@@ -264,6 +264,48 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    using (var catalogHttp = new HttpClient(new CatalogFixture()))
+    {
+        var batch = await SteamCatalog.Browse(catalogHttp, [620, 452280, 5408260, 98], "russian", default);
+        Check(batch.Count == 2 && batch[620].Type == "game" && batch[452280].Type == "demo" &&
+            batch[452280].Parent == 427520 && batch[620].Header.EndsWith("header.jpg"), "batch game and demo, skip DLC and hidden");
+        var hidden = new SteamGame { AppId = 5408260, Name = "Игра (AppID 5408260)", IsInstalled = true };
+        var other = new SteamGame { AppId = 620, Name = "Portal 2" };
+        var entry = await SteamCatalog.Lookup(catalogHttp, hidden.AppId, default);
+        Check(entry != null && entry.Parent == 720830, "hidden demo catalog parent");
+        SteamCatalog.Apply(hidden, entry!);
+        Check(hidden.Name == "Subtransit Drive Demo" && hidden.AppId == 5408260 && hidden.DescriptionAppId == 720830 &&
+            LibrarySections.Build([hidden, other], [], Shelf.Demos, "", false).Single() == hidden &&
+            LibrarySections.Build([hidden, other], [], Shelf.All, "", false).First() == other, "5408260 auto sort by name and demo, preserve launch ID");
+        Check(await GameDescriptions.Fetch(catalogHttp, hidden.DescriptionAppId, "ru", default) == "Симулятор метро",
+            "translate demo from parent after missing store data");
+        Check(await GameDescriptions.Fetch(catalogHttp, 999, "ru", default, "The game") == "Перевод игры",
+            "translation from existing public text after store errors");
+        Check(SteamGameLoader.IsPlaceholderName("Welcome to Steam"), "reject Steam home page as title");
+    }
+    if (Environment.GetEnvironmentVariable("CHECK_CATALOG") == "true")
+    {
+        using var online = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        try
+        {
+            var demo = await SteamCatalog.Lookup(online, 5408260, default);
+            var catalog = await SteamCatalog.Browse(online, [620, 452280, 720830], "russian", default);
+            Console.WriteLine($"Live lookup: {demo?.Name}, {demo?.Type}, parent {demo?.Parent}, batch {catalog.Count}");
+            if (demo != null && catalog.TryGetValue(demo.Parent, out var item))
+            {
+                string? ru = await GameDescriptions.Fetch(online, demo.Parent, "ru", default);
+                string? en = await GameDescriptions.Fetch(online, demo.Parent, "en", default);
+                Console.WriteLine($"Live descriptions: ru {ru?.Length}, en {en?.Length}, different {ru != en}");
+                if (!string.IsNullOrEmpty(item.Header))
+                {
+                    byte[] jpeg = await online.GetByteArrayAsync(item.Header);
+                    Console.WriteLine($"Live demo header: {jpeg.Length} bytes, JPEG {jpeg.Length > 1024 && jpeg[0] == 255 && jpeg[1] == 216}");
+                }
+            }
+        }
+        catch (Exception ex) { Console.WriteLine("Live catalog unavailable: " + ex.Message); }
+    }
+
     var longText = string.Join(' ', Enumerable.Repeat("Головоломка 🎮", 70));
     var partsOfText = GameDescriptions.Parts(longText).ToArray();
     Check(GameDescriptions.StoreLocale("uk") == "ukrainian" && GameDescriptions.StoreLocale("off") == null &&
@@ -626,6 +668,30 @@ sealed class DescriptionFixture : HttpMessageHandler
             "api.mymemory.translated.net" when url.Query.Contains("en%7Cfr") => JsonSerializer.Serialize(
                 new { responseStatus = 200, responseData = new { translatedText = "Le jeu" } }),
             _ => throw new Exception("Unexpected translation request")
+        };
+        return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
+    }
+}
+
+sealed class CatalogFixture : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+    {
+        string json = request.RequestUri!.Host switch
+        {
+            "api.steampowered.com" => """
+                {"response":{"store_items":[
+                  {"id":620,"appid":620,"name":"Portal 2","success":1,"type":0,"assets":{"header":"header.jpg"}},
+                  {"id":452280,"appid":452280,"name":"Factorio Demo","success":1,"type":1,"related_items":{"parent_appid":427520}},
+                  {"id":5408260,"appid":0,"success":15,"visible":false},
+                  {"id":98,"appid":98,"success":1,"type":4,"name":"DLC"},
+                  {"id":720830,"appid":720830,"name":"Subtransit Drive","success":1,"type":0,"basic_info":{"short_description":"Симулятор метро"}}
+                ]}}
+                """,
+            "api.steamcmd.net" => """{"data":{"5408260":{"common":{"name":"Subtransit Drive Demo","parent":"720830","type":"Demo"}}}}""",
+            "store.steampowered.com" => throw new HttpRequestException("Temporary store outage"),
+            "api.mymemory.translated.net" => """{"responseStatus":200,"responseData":{"translatedText":"Перевод игры"}}""",
+            _ => throw new Exception("Unexpected host")
         };
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
     }

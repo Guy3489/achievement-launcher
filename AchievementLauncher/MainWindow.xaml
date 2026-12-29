@@ -975,7 +975,7 @@
                             <TextBlock x:Name="SelectedGameTitle" Text="{DynamicResource UiSelectAGame}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                         </DockPanel>
                         <TextBlock x:Name="GameMetaText" Text="{DynamicResource UiOpenMyRouteForGamesOutsideSteam}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="GameDescriptionText" Text="{DynamicResource UiSelectAGameFromYourLibraryToSeeAchievem}" FontSize="12.5"
+                        <TextBlock x:Name="GameDescriptionText" MouseLeftButtonUp="RetryTranslation" Text="{DynamicResource UiSelectAGameFromYourLibraryToSeeAchievem}" FontSize="12.5"
                                    Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="17" MaxHeight="35" Foreground="{DynamicResource TextDescription}"
                                    ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis"/>
                         <WrapPanel Margin="0,9,0,0" ItemHeight="34">

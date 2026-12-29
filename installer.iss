@@ -77,3 +77,11 @@ begin
     WizardForm.DirEdit.Text := ExpandConstant('{localappdata}\Programs\AchievementLauncher');
   end;
 end;
+
+{ Inno forces its Ready page on a direct launch if no earlier pages were displayed.
+  Advance only this installer's own Ready page. Leave OS prompts and errors alone. }
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpReady) and (not WizardSilent) then
+    PostMessage(WizardForm.NextButton.Handle, $00F5, 0, 0);
+end;

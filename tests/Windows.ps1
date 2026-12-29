@@ -179,12 +179,19 @@ if ($LASTEXITCODE) { throw 'Legacy fixture setup compilation failed' }
 Invoke-SetupCheck (Join-Path $fixture 'legacy-test.exe') ''
 if (!(Test-Path "HKLM:\$reg") -or !(Test-Path "$legacy\AchievementLauncher.exe")) { throw 'Legacy fixture not installed' }
 Set-Content "$legacy\unrelated-user-note.txt" 'preserve'
-# Run the actual new installer directly, without silent flags or simulated clicks.
-$direct = Start-Process $setup.Path -PassThru
-if (!$direct.WaitForExit(60000) -or $direct.ExitCode -ne 0) { throw 'Installer required interaction or failed' }
+# Run the actual new installer directly, without any silent flags or test-driver clicks.
+$installLog = Join-Path $testRoot 'install.log'
+$direct = Start-Process $setup.Path -ArgumentList "/LOG=`"$installLog`"" -PassThru
+if (!$direct.WaitForExit(40000) -or $direct.ExitCode -ne 0) {
+    Get-Content $installLog -Tail 18
+    Get-Process -Name 'AchievementLauncher*' | Select-Object Name,MainWindowTitle | Out-Host
+    throw 'Installer required interaction or failed'
+}
 for ($i=0; $i -lt 100 -and (Test-Path "$legacy\AchievementLauncher.exe"); $i++) { Start-Sleep -Milliseconds 250 }
 if (!(Test-Path "HKCU:\$reg") -or (Test-Path "$legacy\AchievementLauncher.exe") -or (Test-Path "HKLM:\$reg")) {
-    Get-ItemProperty "HKLM:\$reg" -ErrorAction SilentlyContinue | Select-Object Publisher,InstallLocation,UninstallString
+    Get-Content $installLog -Tail 14
+    Get-ItemProperty "HKLM:\$reg" -ErrorAction SilentlyContinue | Select-Object Publisher,InstallLocation,UninstallString | Out-Host
+    Get-Process -Name 'AchievementLauncher*' -ErrorAction SilentlyContinue | Select-Object Name,MainWindowTitle | Out-Host
     throw 'Per-user migration failed'
 }
 if ((Get-Content "$legacy\unrelated-user-note.txt") -ne 'preserve') { throw 'Unrelated file changed' }

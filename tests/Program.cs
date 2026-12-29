@@ -89,6 +89,18 @@ if (args is ["--check-intro"] && Environment.GetEnvironmentVariable("RUNNER_ENVI
                     visible.Reset();
                     full = fading = false;
                     w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
+                    w.PrefTheme.IsChecked = true;
+                    w.UpdateLayout();
+                    var menu = w.InterfaceLanguage;
+                    menu.IsDropDownOpen = true;
+                    w.UpdateLayout();
+                    var search = (System.Windows.Controls.TextBox)menu.Template.FindName("LanguageQuery",menu);
+                    search.Text = "немецкий";
+                    var results = menu.Items.Cast<System.Windows.Controls.ComboBoxItem>()
+                        .Where(item => item.Visibility == System.Windows.Visibility.Visible).ToArray();
+                    Check(search.IsVisible && results.Length == 1 && results[0].Tag as string == "de", "language popup filters to one result");
+                    menu.IsDropDownOpen = false;
+                    search.Clear();
                     w.ChkReducedMotion.IsChecked = true;
                     w.PreviewIntro.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                     return;

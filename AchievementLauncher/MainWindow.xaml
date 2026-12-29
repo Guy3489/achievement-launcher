@@ -1566,7 +1566,7 @@
                         <ScrollViewer x:Name="SettingsList" VerticalScrollBarVisibility="Auto" Padding="0,1,8,0">
                           <StackPanel>
                             <StackPanel x:Name="PageTheme" FlowDirection="{DynamicResource UiDirection}">
-                                <TextBlock Text="{DynamicResource UiAppearanceAndEffects}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiAppearanceAndEffects}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                                 <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,10"
                                         BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                     <StackPanel>
@@ -1606,7 +1606,7 @@
 										<ColumnDefinition Width="168"/>
 									</Grid.ColumnDefinitions>
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-										<TextBlock Text="{DynamicResource UiTheme}" FontSize="13" FontWeight="SemiBold"
+										<TextBlock TextWrapping="Wrap" Text="{DynamicResource UiTheme}" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimary}"/>
 										<TextBlock x:Name="ThemeHintText" Text="{DynamicResource UiSeasonalThemeSelectedAutomatically}"
                                                    FontSize="11" Foreground="{DynamicResource TextSecondary}"
@@ -1629,7 +1629,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkReducedMotion" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiReduceMotion}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiReduceMotion}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiReduceMotion}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiSimplifyTheIntroAndDisableSidebarAnimat}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1640,7 +1640,7 @@
                                     <Button x:Name="PreviewIntro" DockPanel.Dock="Right" Content="{DynamicResource UiPreview}" Width="96" Height="32"
                                             Margin="0,0,14,0" Style="{StaticResource BtnSecondaryAction}" Click="PreviewIntro_Click"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiAnimateTheALLogo}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiAnimateTheALLogo}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiShowTheALLogoWhenTheLauncherStarts}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1649,19 +1649,19 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkAllowFullscreen" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiAllowMaximize}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiAllowMaximize}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiAllowMaximize}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiDoubleClickTheTitleBarToMaximize}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
 							                            </StackPanel>
                             <StackPanel x:Name="PageGames" FlowDirection="{DynamicResource UiDirection}">
-                                <TextBlock Text="{DynamicResource UiLibraryAndAchievements}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiLibraryAndAchievements}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
                                     <CheckBox x:Name="ChkRestoreLastGame" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiResumeLastGame}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiResumeLastGame}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiResumeLastGame}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiReopenTheLastGameOnStartup}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1670,7 +1670,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkTabSidebar" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiToggleSidebarWithTab}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiToggleSidebarWithTab}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiToggleSidebarWithTab}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiPressTabToShowOrHideYourGameList}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1679,7 +1679,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkCompactGames" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiCompactList}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiCompactList}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiCompactList}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiReduceSpacingBetweenGames}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1688,7 +1688,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkShowAppIds" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiShowSteamAppID}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiShowSteamAppID}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiShowSteamAppID}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiShowTheGameIDBelowTheTitle}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1697,7 +1697,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkShowAchDescriptions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiAchievementDescriptions}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiAchievementDescriptions}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiAchievementDescriptions}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiShowRequirementsInTheList}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1706,14 +1706,14 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkPinAchievementsToTop" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiPinnedAchievementsFirst}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiPinnedAchievementsFirst}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiPinnedAchievementsFirst}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiMovePinnedAchievementsToTheTop}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             </StackPanel>
                             <StackPanel x:Name="PageSteam" FlowDirection="{DynamicResource UiDirection}">
-                                <TextBlock Text="{DynamicResource UiSteamGuidesAndTrailers}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiSteamGuidesAndTrailers}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
                                     <ComboBox x:Name="GuideSourceBox" DockPanel.Dock="Right" Style="{StaticResource ThemeComboBoxStyle}" Height="34" Width="160"
@@ -1723,7 +1723,7 @@
                                         <ComboBoxItem Content="Google" Tag="google"/>
                                     </ComboBox>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiGuideSource}" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiGuideSource}" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
                                         <TextBlock x:Name="GuideHelp" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1739,7 +1739,7 @@
                                         <ComboBoxItem Content="Dailymotion" Tag="daily"/>
                                     </ComboBox>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiTrailerSource}" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiTrailerSource}" Foreground="{DynamicResource TextPrimary}" FontSize="13" FontWeight="SemiBold"/>
                                         <TextBlock Text="{DynamicResource UiAutoTriesSteamYouTubeRUTUBEVKVideoAndDa}" Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1748,7 +1748,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkAutoTrack" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiTrackRunningGames}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiTrackRunningGames}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiTrackRunningGames}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiShowYourNextGoalInTheAchievementsListWh}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1757,7 +1757,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkConfirmBulkActions" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiConfirmBeforeResetting}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiConfirmBeforeResetting}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiConfirmBeforeResetting}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiPreventAccidentalResetsOfAllAchievement}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1766,7 +1766,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkDisconnectOnGameChange" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiDisconnectOnGameSwitch}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiDisconnectOnGameSwitch}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiDisconnectOnGameSwitch}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiEndThePreviousConnectionWhenSelectingAD}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1775,7 +1775,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkFastDiscussion" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiLoadDiscussionsFaster}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiLoadDiscussionsFaster}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiLoadDiscussionsFaster}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiSkipAvatarsAndVideosAfterTheNextRestart}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1784,14 +1784,14 @@
                                 <DockPanel>
                                     <CheckBox x:Name="ChkOpenLinksInSteam" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiOpenLinksInSteam}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiOpenLinksInSteam}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiOpenLinksInSteam}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiOpenExternalSteamPagesInTheDesktopClien}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             </StackPanel>
                             <StackPanel x:Name="PageEffects" FlowDirection="{DynamicResource UiDirection}">
-                                <TextBlock Text="{DynamicResource UiMotionAndImageQuality}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiMotionAndImageQuality}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                                 <Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
 								<Grid>
@@ -1800,7 +1800,7 @@
 										<ColumnDefinition Width="168"/>
 									</Grid.ColumnDefinitions>
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-										<TextBlock Text="{DynamicResource UiEffectsFrameRate}" FontSize="13" FontWeight="SemiBold"
+										<TextBlock TextWrapping="Wrap" Text="{DynamicResource UiEffectsFrameRate}" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimary}"/>
 										<TextBlock Text="{DynamicResource Ui30FPSReducesTheLoadOnYourComputer}" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
@@ -1823,7 +1823,7 @@
 										<ColumnDefinition Width="168"/>
 									</Grid.ColumnDefinitions>
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-										<TextBlock Text="{DynamicResource UiParticleCount}" FontSize="13" FontWeight="SemiBold"
+										<TextBlock TextWrapping="Wrap" Text="{DynamicResource UiParticleCount}" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimary}"/>
 										<TextBlock Text="{DynamicResource UiFewerParticlesReduceSystemLoad}" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
@@ -1846,7 +1846,7 @@
 										<ColumnDefinition Width="168"/>
 									</Grid.ColumnDefinitions>
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,10,0">
-										<TextBlock Text="{DynamicResource UiImageQuality}" FontSize="13" FontWeight="SemiBold"
+										<TextBlock TextWrapping="Wrap" Text="{DynamicResource UiImageQuality}" FontSize="13" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource TextPrimary}"/>
 										<TextBlock Text="{DynamicResource UiBannersAndAchievementIcons}" FontSize="11"
                                                    Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
@@ -1861,14 +1861,14 @@
 							</Border>
                             </StackPanel>
                             <StackPanel x:Name="PageUpdate" FlowDirection="{DynamicResource UiDirection}">
-                                <TextBlock Text="{DynamicResource UiSystem}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiSystem}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                                 <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8"
                                         BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                     <DockPanel>
                                         <CheckBox x:Name="ChkAutomaticUpdates" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}"
                                                   VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource UiAutomaticUpdates}" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                         <StackPanel Margin="0,0,12,0">
-                                            <TextBlock Text="{DynamicResource UiAutomaticUpdates}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                            <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiAutomaticUpdates}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                             <TextBlock Text="{DynamicResource UiCheckAtStartupReplaceFilesAndRestartUpd}"
                                                        Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                         </StackPanel>
@@ -1883,7 +1883,7 @@
 									</Grid.ColumnDefinitions>
 
 									<StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-										<TextBlock Text="{DynamicResource UiUpdates}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+										<TextBlock TextWrapping="Wrap" Text="{DynamicResource UiUpdates}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
 										<TextBlock x:Name="UpdateStatusText" Text="{DynamicResource UiCheckGitHubReleases}" FontSize="11.5" Foreground="{DynamicResource TextSecondary}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
 									</StackPanel>
 
@@ -1894,7 +1894,7 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="{DynamicResource UiClear}" Style="{StaticResource BtnSecondaryAction}" Width="104" Height="30" Click="BtnClearIconCache_Click"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiRefreshAchievementIcons}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiRefreshAchievementIcons}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiClearTheCacheIfIconsAreMissing}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1903,7 +1903,7 @@
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Content="{DynamicResource UiReset}" Style="{StaticResource BtnDangerAction}" Width="104" Height="30" Click="BtnResetSettings_Click"/>
                                     <StackPanel Margin="0,0,12,0">
-                                        <TextBlock Text="{DynamicResource UiResetLauncherSettings}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiResetLauncherSettings}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiRestoreDefaultsAchievementsAndRoutesAre}" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -1914,7 +1914,7 @@
                                     <Button x:Name="RemoveApplication" DockPanel.Dock="Right" Content="{DynamicResource UiRemoveAppAndData}"
                                             Style="{StaticResource AchievementReset}" Height="34" Padding="12,0" Click="RemoveApplication_Click"/>
                                     <StackPanel Margin="0,0,14,0">
-                                        <TextBlock Text="{DynamicResource UiFullUninstall}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                        <TextBlock TextWrapping="Wrap" Text="{DynamicResource UiFullUninstall}" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         <TextBlock Text="{DynamicResource UiDeleteTheLauncherSettingsRoutesHistoryA}"
                                                    Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>

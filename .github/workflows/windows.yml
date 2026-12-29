@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/languages-1.1.9]
+    branches: [main, fix/description-1.1.10]
   pull_request:
     branches: [main]
 permissions:
@@ -30,7 +30,7 @@ jobs:
       - run: node tests/player.cjs
       - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
         env:
-          CHECK_CATALOG: ${{ github.ref == 'refs/heads/fix/languages-1.1.9' && 'true' || 'false' }}
+          CHECK_CATALOG: ${{ github.ref == 'refs/heads/fix/description-1.1.10' && 'true' || 'false' }}
       - name: Build installer and portable ZIP
         run: ./AchievementLauncher/release.ps1
       - name: Check release hashes, Authenticode and available Microsoft Defender
@@ -46,7 +46,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.9 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.10 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,24 +57,20 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.1.9
+      - name: Verify and publish v1.1.10
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.1.9 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.1.9 · Windows x64" --notes-file - \
+          gh release create v1.1.10 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.10 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.1.9-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Язык приложения
+            AchievementLauncher-v1.1.10-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Описание игры
 
-          Откройте **Настройки → Оформление → Язык интерфейса**. Теперь в меню 135 вариантов. Введите название языка по-русски, на английском или на самом языке. Поиск также понимает коды, например de и ja.
-
-          Интерфейс меняется сразу, выбор сохраняется при перезапуске. Переводы меню встроены в приложение и работают без интернета. Язык описаний игр по-прежнему задаётся отдельно. Режим «Как в приложении» учитывает выбранный язык.
-
-          Часть переводов подготовлена автоматически. При отсутствии перевода используется английский. Внешние страницы и некоторые системные сообщения могут остаться на исходном языке.
+          Если текст занимает больше двух строк, справа появляется стрелка вниз. Нажмите её, чтобы прочитать описание целиком. Стрелка вверх возвращает короткий вид. Длинный текст можно прокручивать прямо в карточке.
 
           Для Windows x64. Установщик и ZIP без подписи издателя. Для проверки приложены контрольные суммы SHA-256.
           NOTES

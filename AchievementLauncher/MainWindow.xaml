@@ -1095,9 +1095,56 @@
                             <TextBlock x:Name="SelectedGameTitle" Text="{DynamicResource UiSelectAGame}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                         </DockPanel>
                         <TextBlock x:Name="GameMetaText" Text="{DynamicResource UiOpenMyRouteForGamesOutsideSteam}" FontSize="12" Margin="0,2,0,0" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondary}"/>
-                        <TextBlock x:Name="GameDescriptionText" MouseLeftButtonUp="RetryTranslation" Text="{DynamicResource UiSelectAGameFromYourLibraryToSeeAchievem}" FontSize="12.5"
-                                   Margin="0,4,0,0" TextWrapping="Wrap" LineHeight="17" MaxHeight="35" Foreground="{DynamicResource TextDescription}"
-                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis"/>
+                        <Grid x:Name="DescriptionRow" Margin="0,4,0,0">
+                            <Grid.Resources>
+                                <Style x:Key="DescriptionLines" TargetType="TextBlock">
+                                    <Setter Property="FontSize" Value="12.5"/>
+                                    <Setter Property="LineHeight" Value="17"/>
+                                    <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
+                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource TextDescription}"/>
+                                </Style>
+                            </Grid.Resources>
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <ScrollViewer x:Name="DescriptionScroll" MaxHeight="136" Focusable="False"
+                                          HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
+                                <TextBlock x:Name="GameDescriptionText" MouseLeftButtonUp="RetryTranslation"
+                                           Text="{DynamicResource UiSelectAGameFromYourLibraryToSeeAchievem}"
+                                           Style="{StaticResource DescriptionLines}" MaxHeight="34" TextTrimming="CharacterEllipsis"
+                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            </ScrollViewer>
+                            <!-- Measure the untrimmed text at the full row width, independent of the arrow. -->
+                            <Canvas Grid.ColumnSpan="2" Height="0" IsHitTestVisible="False" Visibility="Hidden">
+                                <TextBlock Style="{StaticResource DescriptionLines}" Width="{Binding ActualWidth, ElementName=DescriptionRow}"
+                                           Text="{Binding Text, ElementName=GameDescriptionText}" SizeChanged="DescriptionMeasureChanged"/>
+                            </Canvas>
+                            <ToggleButton x:Name="DescriptionToggle" Grid.Column="1" Width="28" Height="28" Margin="6,0,0,0"
+                                          VerticalAlignment="Top" Cursor="Hand" Visibility="Collapsed"
+                                          ToolTip="{DynamicResource UiDescription}" AutomationProperties.Name="{DynamicResource UiDescription}"
+                                          Checked="DescriptionToggled" Unchecked="DescriptionToggled">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Tile" CornerRadius="7" Background="{DynamicResource BgElevated}">
+                                            <Path x:Name="Arrow" Data="M 1,1 L 6,6 L 11,1" HorizontalAlignment="Center"
+                                                  VerticalAlignment="Center" Stroke="{DynamicResource TextDescription}" StrokeThickness="1.7"
+                                                  StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Arrow" Property="Data" Value="M 1,6 L 6,1 L 11,6"/>
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Tile" Property="Background" Value="{DynamicResource BgHover}"/>
+                                                <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource TextPrimary}"/>
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource AccentBlue}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                        </Grid>
                         <WrapPanel Margin="0,9,0,0" ItemHeight="34">
                             <Button x:Name="BtnConnectGame" Content="{DynamicResource UiConnect}" Click="BtnConnectGame_Click" Style="{StaticResource ConnectAction}"
                                     ToolTip="{DynamicResource UiLoadProgressAndManageSteamAchievements}" Padding="11,0" Margin="0,0,6,0"/>

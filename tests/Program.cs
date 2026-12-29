@@ -211,6 +211,28 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
         Check(w.TabAchievements.Content as string == "Achievements" && w.BtnConnectGame.Content as string == "Connect", "English interface immediately");
         w.DescriptionLanguage.SelectedIndex = 2;
         Check(w.DescriptionLanguage.Items.Count == 12 && w.InterfaceLanguage.SelectedIndex == 1, "separate language preferences");
+        var picker = w.InterfaceLanguage;
+        picker.ApplyTemplate();
+        var languages = picker.Items.Cast<System.Windows.Controls.ComboBoxItem>().ToList();
+        var options = languages.Select(l => (string)l.Tag).ToList();
+        Check(languages.Count >= 31 && options.Distinct().Count() == languages.Count &&
+            languages.Count == InterfaceLocales.Available.Length, "interface languages " + options.Count);
+        foreach (var tag in new[] { "uk", "de", "fr", "it", "es", "es-419", "pt-BR", "pt-PT", "ja", "zh-CN", "zh-TW",
+            "ar", "bg", "cs", "da", "nl", "fi", "el", "hu", "id", "ko", "ms", "no", "pl", "ro", "sv", "th", "tr", "vi" })
+            Check(options.Contains(tag), "language option " + tag);
+        var german = languages.Single(l => (string)l.Tag == "de");
+        foreach (var query in new[] { "немецкий", "DEUTSCH", "de", "German" })
+            Check(w.FilterLanguages(query) > 0 && german.Visibility == System.Windows.Visibility.Visible, "language search " + query);
+        Check(w.FilterLanguages("123456789@") == 0 && w.FilterLanguages("") == languages.Count, "language search reset");
+        picker.SelectedItem = german;
+        Check(w.TabAchievements.Content as string == "Errungenschaften" && w.BtnConnectGame.Content as string == "Verbinden" &&
+            w.PrefTheme.Content as string == "Darstellung", "language switch German");
+        picker.SelectedItem = languages.Single(l => (string)l.Tag == "ar");
+        Check(w.PageTheme.FlowDirection == System.Windows.FlowDirection.RightToLeft && w.TabAchievements.Content as string == "الإنجازات",
+            "language switch Arabic settings");
+        picker.SelectedItem = languages.Single(l => (string)l.Tag == "ja");
+        Check(w.PageTheme.FlowDirection == System.Windows.FlowDirection.LeftToRight && w.TabAchievements.Content as string == "実績" &&
+            w.DescriptionLanguage.SelectedIndex == 2, "language switch Japanese and independent descriptions");
         w.InterfaceLanguage.SelectedIndex = 0;
         Check(w.TabAchievements.Content as string == "Достижения" && w.DescriptionLanguage.SelectedIndex == 2, "Russian UI restored");
         w.DescriptionLanguage.SelectedIndex = 0;
@@ -308,6 +330,18 @@ try
 
     Check(SteamGameLoader.MatchesSteamFolder(game, paths) && !SteamGameLoader.MatchesSteamFolder(root.FullName, paths),
         "library recovered installs must be inside Steam common");
+    foreach (var language in InterfaceLocales.Available.Skip(2))
+    {
+        var labels = UiLanguage.Read(language.Code);
+        if (labels.Count < 19 || labels.Any(pair => string.IsNullOrWhiteSpace(pair.Value)))
+            throw new Exception("Incomplete language " + language.Code + " " + labels.Count);
+        foreach (var (key,value) in labels)
+        {
+            static string Markers(string text) => string.Join("/", System.Text.RegularExpressions.Regex.Matches(text, @"\{[0-9]+\}").Select(m=>m.Value).Order());
+            if (Markers(key) != Markers(value)) throw new Exception("Format tokens differ in " + language.Code + " " + key);
+        }
+    }
+    Console.WriteLine("OK language dictionaries " + InterfaceLocales.Available.Length);
     const string fixtureAccount = "76561197960265851";
     Check(SteamGameLoader.ConfigPath(root.FullName, null) == null &&
         SteamGameLoader.ConfigPath(root.FullName, fixtureAccount) == Path.Combine(root.FullName, "userdata", "123", "config", "localconfig.vdf"),

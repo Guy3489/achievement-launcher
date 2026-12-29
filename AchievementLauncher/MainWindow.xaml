@@ -145,9 +145,9 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="8"
                                 Padding="{TemplateBinding Padding}">
-							<ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center"
-                                              RecognizesAccessKey="True"/>
+							<Viewbox StretchDirection="DownOnly" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <ContentPresenter RecognizesAccessKey="True"/>
+                            </Viewbox>
 						</Border>
 						<ControlTemplate.Triggers>
 							<Trigger Property="IsEnabled" Value="False">
@@ -341,7 +341,7 @@
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 Padding="{TemplateBinding Padding}"
                                 CornerRadius="6,6,0,0">
-							<ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+							<Viewbox StretchDirection="DownOnly" HorizontalAlignment="Center" VerticalAlignment="Center"><ContentPresenter RecognizesAccessKey="True"/></Viewbox>
 						</Border>
 						<ControlTemplate.Triggers>
 							<Trigger Property="IsMouseOver" Value="True">
@@ -469,6 +469,116 @@
 									<ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True">
 										<ItemsPresenter/>
 									</ScrollViewer>
+								</Border>
+							</Popup>
+						</Grid>
+					</ControlTemplate>
+				</Setter.Value>
+			</Setter>
+		</Style>
+
+        <Style x:Key="LocalePickerStyle" TargetType="ComboBox">
+			<Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+			<Setter Property="Background" Value="{DynamicResource BgElevated}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource BorderControl}"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="ItemContainerStyle" Value="{StaticResource ThemeComboBoxItemStyle}"/>
+			<Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+			<Setter Property="Cursor" Value="Hand"/>
+			<Setter Property="Template">
+				<Setter.Value>
+					<ControlTemplate TargetType="ComboBox">
+						<Grid>
+							<ToggleButton x:Name="ToggleButton"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          ClickMode="Press"
+                                          Focusable="False">
+								<ToggleButton.Template>
+									<ControlTemplate TargetType="ToggleButton">
+										<Border x:Name="Chrome"
+                                                Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="6"
+                                                Padding="10,0">
+											<Grid>
+												<Grid.ColumnDefinitions>
+													<ColumnDefinition Width="*"/>
+													<ColumnDefinition Width="16"/>
+												</Grid.ColumnDefinitions>
+												<ContentPresenter Grid.Column="0" VerticalAlignment="Center"/>
+												<Path Grid.Column="1"
+                                                      Data="M 0 0 L 4 4 L 8 0 Z"
+                                                      Fill="{DynamicResource TextSecondary}"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"/>
+											</Grid>
+										</Border>
+										<ControlTemplate.Triggers>
+											<Trigger Property="IsMouseOver" Value="True">
+												<Setter TargetName="Chrome" Property="Background" Value="{DynamicResource BgHover}"/>
+												<Setter TargetName="Chrome" Property="BorderBrush" Value="{DynamicResource AccentBlue}"/>
+											</Trigger>
+										</ControlTemplate.Triggers>
+									</ControlTemplate>
+								</ToggleButton.Template>
+								<ToggleButton.Background>
+									<TemplateBinding Property="Background"/>
+								</ToggleButton.Background>
+								<ToggleButton.BorderBrush>
+									<TemplateBinding Property="BorderBrush"/>
+								</ToggleButton.BorderBrush>
+								<ToggleButton.BorderThickness>
+									<TemplateBinding Property="BorderThickness"/>
+								</ToggleButton.BorderThickness>
+							</ToggleButton>
+
+							<ContentPresenter x:Name="ContentSite"
+                                              IsHitTestVisible="False"
+                                              Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              Margin="10,0,26,0"
+                                              VerticalAlignment="Center"/>
+
+							<Popup x:Name="PART_Popup"
+                                   Placement="Bottom"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+								<Border MinWidth="{TemplateBinding ActualWidth}"
+                                        MaxHeight="318"
+                                        Margin="0,4,0,0"
+                                        Background="{DynamicResource BgPanel}"
+                                        BorderBrush="{DynamicResource BorderControl}"
+                                        BorderThickness="1"
+                                        CornerRadius="7"
+                                        Padding="3">
+									<DockPanel Width="250" LastChildFill="True">
+                                        <Grid DockPanel.Dock="Top" Margin="4,4,4,5">
+                                            <TextBox x:Name="LanguageQuery" Style="{DynamicResource Field}" Height="32" Padding="10,0"
+                                                AutomationProperties.Name="{DynamicResource UiSearchLanguages}"
+                                                TextChanged="LanguageQueryChanged" PreviewKeyDown="LanguageQueryKeyDown"/>
+                                            <TextBlock Text="{DynamicResource UiSearchLanguages}" Foreground="{DynamicResource TextSecondary}"
+                                                       IsHitTestVisible="False" VerticalAlignment="Center" Margin="11,0,6,0">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Text,ElementName=LanguageQuery}" Value="">
+                                                                <Setter Property="Visibility" Value="Visible"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                        <TextBlock x:Name="EmptyLanguages" DockPanel.Dock="Top" Text="{DynamicResource UiNoLanguages}"
+                                            Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="12,7,10,14"/>
+                                        <ScrollViewer x:Name="LanguageScroll" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+                                            <ItemsPresenter/>
+                                        </ScrollViewer>
+                                    </DockPanel>
 								</Border>
 							</Popup>
 						</Grid>
@@ -1455,21 +1565,20 @@
                         </UniformGrid>
                         <ScrollViewer x:Name="SettingsList" VerticalScrollBarVisibility="Auto" Padding="0,1,8,0">
                           <StackPanel>
-                            <StackPanel x:Name="PageTheme">
+                            <StackPanel x:Name="PageTheme" FlowDirection="{DynamicResource UiDirection}">
                                 <TextBlock Text="{DynamicResource UiAppearanceAndEffects}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                                 <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,10"
                                         BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                     <StackPanel>
                                         <DockPanel>
-                                            <ComboBox x:Name="InterfaceLanguage" DockPanel.Dock="Right" Width="168" Height="32" Style="{StaticResource ThemeComboBoxStyle}"
-                                                      SelectionChanged="InterfaceLanguage_Changed" AutomationProperties.Name="{DynamicResource UiInterfaceLanguage}">
-                                                <ComboBoxItem Content="Русский" Tag="ru"/>
-                                                <ComboBoxItem Content="English" Tag="en"/>
-                                            </ComboBox>
-                                            <TextBlock Text="{DynamicResource UiInterfaceLanguage}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
+                                            <ComboBox x:Name="InterfaceLanguage" DockPanel.Dock="Right" Width="228" Height="32" Margin="10,0,0,0"
+                                                      Style="{StaticResource LocalePickerStyle}" IsTextSearchEnabled="False"
+                                                      DropDownOpened="LanguageDropdownOpened" DropDownClosed="LanguageDropdownClosed"
+                                                      SelectionChanged="InterfaceLanguage_Changed" AutomationProperties.Name="{DynamicResource UiInterfaceLanguage}"/>
+                                            <TextBlock Text="{DynamicResource UiInterfaceLanguage}" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource TextPrimary}"/>
                                         </DockPanel>
                                         <DockPanel Margin="0,10,0,0">
-                                            <ComboBox x:Name="DescriptionLanguage" DockPanel.Dock="Right" Width="168" Height="32" Style="{StaticResource ThemeComboBoxStyle}"
+                                            <ComboBox x:Name="DescriptionLanguage" DockPanel.Dock="Right" Width="228" Margin="10,0,0,0" Height="32" Style="{StaticResource ThemeComboBoxStyle}"
                                                       SelectionChanged="DescriptionLanguage_Changed" AutomationProperties.Name="{DynamicResource UiGameDescriptionLanguage}">
                                                 <ComboBoxItem Content="{DynamicResource UiNoTranslation}" Tag="off"/>
                                                 <ComboBoxItem Content="{DynamicResource UiMatchInterface}" Tag="ui"/>
@@ -1484,7 +1593,7 @@
                                                 <ComboBoxItem Content="Italiano" Tag="it"/>
                                                 <ComboBoxItem Content="Türkçe" Tag="tr"/>
                                             </ComboBox>
-                                            <TextBlock Text="{DynamicResource UiGameDescriptionLanguage}" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                            <TextBlock Text="{DynamicResource UiGameDescriptionLanguage}" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
                                         </DockPanel>
                                         <TextBlock Text="{DynamicResource UiSteamTranslationsArePreferredIfUnavaila}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondary}" Margin="0,8,0,0"/>
                                     </StackPanel>
@@ -1546,7 +1655,7 @@
                                 </DockPanel>
                             </Border>
 							                            </StackPanel>
-                            <StackPanel x:Name="PageGames">
+                            <StackPanel x:Name="PageGames" FlowDirection="{DynamicResource UiDirection}">
                                 <TextBlock Text="{DynamicResource UiLibraryAndAchievements}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
@@ -1603,7 +1712,7 @@
                                 </DockPanel>
                             </Border>
                             </StackPanel>
-                            <StackPanel x:Name="PageSteam">
+                            <StackPanel x:Name="PageSteam" FlowDirection="{DynamicResource UiDirection}">
                                 <TextBlock Text="{DynamicResource UiSteamGuidesAndTrailers}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
@@ -1681,7 +1790,7 @@
                                 </DockPanel>
                             </Border>
                             </StackPanel>
-                            <StackPanel x:Name="PageEffects">
+                            <StackPanel x:Name="PageEffects" FlowDirection="{DynamicResource UiDirection}">
                                 <TextBlock Text="{DynamicResource UiMotionAndImageQuality}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                                 <Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
@@ -1751,7 +1860,7 @@
 								</Grid>
 							</Border>
                             </StackPanel>
-                            <StackPanel x:Name="PageUpdate">
+                            <StackPanel x:Name="PageUpdate" FlowDirection="{DynamicResource UiDirection}">
                                 <TextBlock Text="{DynamicResource UiSystem}" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
                                 <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8"
                                         BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">

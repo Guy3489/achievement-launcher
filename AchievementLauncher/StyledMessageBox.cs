@@ -194,7 +194,7 @@ namespace AchievementLauncher
             var closeBtn = new Button
             {
                 Content = "✕",
-                ToolTip = "Закрыть",
+                ToolTip = (UiLanguage.UseCatalog ? UiLanguage.Text("Close") : "Закрыть"),
                 VerticalAlignment = VerticalAlignment.Top
             };
             if (dialog.TryFindResource("CloseIconButton") is Style closeStyle)
@@ -352,7 +352,7 @@ namespace AchievementLauncher
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
-                    var cancelBtn = MakeButton("Отмена", "BtnSecondaryAction", MessageBoxResult.Cancel, defaultResult == MessageBoxResult.Cancel, true);
+                    var cancelBtn = MakeButton((UiLanguage.UseCatalog ? UiLanguage.Text("Cancel") : "Отмена"), "BtnSecondaryAction", MessageBoxResult.Cancel, defaultResult == MessageBoxResult.Cancel, true);
                     var okBtn = MakeButton("OK", confirmStyle, MessageBoxResult.OK, defaultResult != MessageBoxResult.Cancel, false);
                     Grid.SetColumn(cancelBtn, 0);
                     Grid.SetColumn(okBtn, 2);
@@ -364,8 +364,8 @@ namespace AchievementLauncher
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
-                    var noBtn = MakeButton("Нет", "BtnSecondaryAction", MessageBoxResult.No, defaultResult == MessageBoxResult.No, false);
-                    var yesBtn = MakeButton("Да", confirmStyle, MessageBoxResult.Yes, defaultResult != MessageBoxResult.No, false);
+                    var noBtn = MakeButton((UiLanguage.UseCatalog ? UiLanguage.Text("No") : "Нет"), "BtnSecondaryAction", MessageBoxResult.No, defaultResult == MessageBoxResult.No, false);
+                    var yesBtn = MakeButton((UiLanguage.UseCatalog ? UiLanguage.Text("Yes") : "Да"), confirmStyle, MessageBoxResult.Yes, defaultResult != MessageBoxResult.No, false);
                     Grid.SetColumn(noBtn, 0);
                     Grid.SetColumn(yesBtn, 2);
                     grid.Children.Add(noBtn);
@@ -378,9 +378,9 @@ namespace AchievementLauncher
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
                     grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.25, GridUnitType.Star) });
-                    var yncCancel = MakeButton("Отмена", "BtnSecondaryAction", MessageBoxResult.Cancel, defaultResult == MessageBoxResult.Cancel, true);
-                    var yncNo = MakeButton("Нет", "BtnSecondaryAction", MessageBoxResult.No, defaultResult == MessageBoxResult.No, false);
-                    var yncYes = MakeButton("Да", confirmStyle, MessageBoxResult.Yes, defaultResult != MessageBoxResult.No && defaultResult != MessageBoxResult.Cancel, false);
+                    var yncCancel = MakeButton((UiLanguage.UseCatalog ? UiLanguage.Text("Cancel") : "Отмена"), "BtnSecondaryAction", MessageBoxResult.Cancel, defaultResult == MessageBoxResult.Cancel, true);
+                    var yncNo = MakeButton((UiLanguage.UseCatalog ? UiLanguage.Text("No") : "Нет"), "BtnSecondaryAction", MessageBoxResult.No, defaultResult == MessageBoxResult.No, false);
+                    var yncYes = MakeButton((UiLanguage.UseCatalog ? UiLanguage.Text("Yes") : "Да"), confirmStyle, MessageBoxResult.Yes, defaultResult != MessageBoxResult.No && defaultResult != MessageBoxResult.Cancel, false);
                     Grid.SetColumn(yncCancel, 0);
                     Grid.SetColumn(yncNo, 2);
                     Grid.SetColumn(yncYes, 4);
@@ -400,10 +400,10 @@ namespace AchievementLauncher
 
         private static string GetDefaultTitle(MessageBoxImage icon) => icon switch
         {
-            MessageBoxImage.Error => "Ошибка",
-            MessageBoxImage.Warning => "Внимание",
-            MessageBoxImage.Question => "Подтверждение",
-            _ => "Уведомление"
+            MessageBoxImage.Error => (UiLanguage.UseCatalog ? UiLanguage.Text("Error") : "Ошибка"),
+            MessageBoxImage.Warning => (UiLanguage.UseCatalog ? UiLanguage.Text("Confirm") : "Внимание"),
+            MessageBoxImage.Question => (UiLanguage.UseCatalog ? UiLanguage.Text("Confirm") : "Подтверждение"),
+            _ => (UiLanguage.UseCatalog ? UiLanguage.Text("Achievement Launcher") : "Уведомление")
         };
 
         private static (string Glyph, Brush Bg, Brush Border, Brush Foreground) GetIconVisuals(Window? owner, MessageBoxImage icon)

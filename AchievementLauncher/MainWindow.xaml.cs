@@ -2839,7 +2839,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private bool _catalogScanning;
 
-        private async Task ClassifyLibraryGamesAsync(List<SteamGame> games, CancellationToken ct)
+        internal async Task ClassifyLibraryGamesAsync(List<SteamGame> games, CancellationToken ct)
         {
             _catalogScanning = true;
             try
@@ -3546,12 +3546,14 @@ private async Task OpenDiscussionsInsideAreaAsync()
             }
 
             bool triedCatalog = false;
+            uint lastPageId = 0;
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 ct.ThrowIfCancellationRequested();
                 uint pageId = game.DescriptionAppId;
                 bool parent = pageId != game.AppId;
-                string lang = attempt == 0 || (parent && attempt == 1) ? "russian" : "english";
+                string lang = pageId != lastPageId ? "russian" : "english";
+                lastPageId = pageId;
                 try
                 {
                     using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -3597,6 +3599,19 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
                 catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException) { }
+                if (parent && lang == "russian" && string.IsNullOrWhiteSpace(game.ShortDescription))
+                {
+                    var pages = await SteamCatalog.Browse(_iconHttpClient, [pageId], lang, ct);
+                    if (pages.TryGetValue(pageId, out var item))
+                    {
+                        if (item.Header.Length > 0) game.HeaderImageUrl = item.Header;
+                        if (item.Description.Length > 0)
+                        {
+                            game.ShortDescription = item.Description;
+                            break;
+                        }
+                    }
+                }
                 if (!triedCatalog && game.DescriptionAppId == game.AppId &&
                     (IsPlaceholderGameName(game.Name, game.AppId) || string.IsNullOrEmpty(game.StoreType) || game.IsDemo))
                 {
@@ -3672,6 +3687,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     _ = LoadBannerAsync(game);
                 }
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 LogCrash(ex);

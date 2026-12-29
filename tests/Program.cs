@@ -220,6 +220,41 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
         if (Environment.GetEnvironmentVariable("CHECK_GUIDES") == "true") CaptureDocs(w);
         w.GuideSourceBox.SelectedIndex = 0;
         w.TrailerSourceBox.SelectedIndex = 0;
+        if (Environment.GetEnvironmentVariable("CHECK_CATALOG") == "true")
+        {
+            // Exercise the real card with the startup scan and selection running together.
+            var demo = new SteamGame { AppId = 5408260, Name = "Игра (AppID 5408260)", IsInstalled = true };
+            Click(w.BtnFilterAll);
+            w.SettingsOverlay.Visibility = System.Windows.Visibility.Collapsed;
+            var library = new List<SteamGame> { demo };
+            w.BindLibrary(library);
+            var dispatcher = w.Dispatcher;
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            _ = dispatcher.InvokeAsync(async () =>
+            {
+                try
+                {
+                    var clock = Stopwatch.StartNew();
+                    var scan = w.ClassifyLibraryGamesAsync(library, default);
+                    w.GamesList.SelectedItem = demo;
+                    w.DescriptionLanguage.SelectedIndex = 2;
+                    while (clock.Elapsed.TotalSeconds < 16 && (w.GameBanner.Source == null ||
+                        !w.GameDescriptionText.Text.Contains("метро", StringComparison.OrdinalIgnoreCase) ||
+                        w.GameDescriptionText.Text.StartsWith("Переводим"))) await Task.Delay(150);
+                    var ru = w.GameDescriptionText.Text;
+                    w.DescriptionLanguage.SelectedIndex = 3;
+                    while (clock.Elapsed.TotalSeconds < 28 && (w.GameDescriptionText.Text == ru ||
+                        w.GameDescriptionText.Text.StartsWith("Переводим"))) await Task.Delay(150);
+                    var en = w.GameDescriptionText.Text;
+                    bool languages = ru.Contains("метро", StringComparison.OrdinalIgnoreCase) && en.Length > 30 && !en.Any(c => c >= 'А' && c <= 'я');
+                    Console.WriteLine($"Live WPF card: {w.SelectedGameTitle.Text} · {demo.AppId} · {demo.StoreType}, shelf {w.CountDemos.Text}, banner {w.GameBanner.Source != null}, ru {ru.Length}, en {en.Length}, languages {languages}, scan {scan.IsCompleted}");
+                }
+                catch (Exception ex) { Console.WriteLine("Live WPF error " + ex.Message); }
+                finally { frame.Continue = false; }
+            });
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            w.DescriptionLanguage.SelectedIndex = 0;
+        }
         w.Close();
         app.Shutdown();
     });

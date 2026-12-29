@@ -3,7 +3,7 @@ if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hoste
     throw 'Installation tests are restricted to disposable GitHub runners'
 }
 $testRoot = Join-Path $env:RUNNER_TEMP "Launcher тест $([guid]::NewGuid())"
-$installed = Join-Path $testRoot 'Setup'
+$installed = Join-Path $env:LOCALAPPDATA 'Programs\AchievementLauncher'
 $portable = Join-Path $testRoot 'Portable'
 $setup = Resolve-Path './dist/AchievementLauncher-Setup-win-x64.exe'
 $zip = (Get-Item './dist/*.zip').FullName
@@ -150,7 +150,48 @@ Test-LauncherWindow $portable
 Test-InPlaceUpdate $portable 'portable' $zip -ManualClose
 Copy-Item './AchievementLauncher/Player/YouTube.html' (Join-Path $portable 'Player/YouTube.html') -Force
 Test-InPlaceUpdate $portable 'portable' $zip
-Invoke-SetupCheck $setup "/DIR=`"$installed`""
+# Disposable previous all-users registration. Never use an existing installation for this test.
+$legacy = Join-Path $env:ProgramFiles 'AchievementLauncher'
+$reg = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Achievement Launcher_is1'
+if ((Test-Path $legacy) -or (Test-Path $installed) -or (Test-Path "HKLM:\$reg") -or (Test-Path "HKCU:\$reg")) { throw 'Expected a clean runner' }
+$compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
+if (!$compiler) { $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+$fixture = Join-Path $testRoot 'old'
+dotnet build Updater/Updater.csproj -c Release -p:Version=1.1.3 -o $fixture
+if ($LASTEXITCODE) { throw 'Legacy fixture build failed' }
+Set-Content -LiteralPath (Join-Path $fixture 'legacy.txt') 'Legacy fixture'
+@'
+[Setup]
+AppId=Achievement Launcher
+AppName=Achievement Launcher
+AppPublisher=Guy3489
+AppVersion=1.1.3
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+DefaultDirName={autopf}\AchievementLauncher
+OutputBaseFilename=legacy-test
+[Files]
+Source: "AchievementLauncher-Update.exe"; DestDir: "{app}"; DestName: "AchievementLauncher.exe"
+Source: "legacy.txt"; DestDir: "{app}"; DestName: "AchievementLauncher.dll"
+'@ | Set-Content (Join-Path $fixture 'legacy.iss')
+& $compiler /Q "/O$fixture" (Join-Path $fixture 'legacy.iss')
+if ($LASTEXITCODE) { throw 'Legacy fixture setup compilation failed' }
+Invoke-SetupCheck (Join-Path $fixture 'legacy-test.exe') ''
+if (!(Test-Path "HKLM:\$reg") -or !(Test-Path "$legacy\AchievementLauncher.exe")) { throw 'Legacy fixture not installed' }
+Set-Content "$legacy\unrelated-user-note.txt" 'preserve'
+# Run the actual new installer directly, without silent flags or simulated clicks.
+$direct = Start-Process $setup.Path -PassThru
+if (!$direct.WaitForExit(60000) -or $direct.ExitCode -ne 0) { throw 'Installer required interaction or failed' }
+for ($i=0; $i -lt 100 -and (Test-Path "$legacy\AchievementLauncher.exe"); $i++) { Start-Sleep -Milliseconds 250 }
+if (!(Test-Path "HKCU:\$reg") -or (Test-Path "$legacy\AchievementLauncher.exe") -or (Test-Path "HKLM:\$reg")) {
+    Get-ItemProperty "HKLM:\$reg" -ErrorAction SilentlyContinue | Select-Object Publisher,InstallLocation,UninstallString
+    throw 'Per-user migration failed'
+}
+if ((Get-Content "$legacy\unrelated-user-note.txt") -ne 'preserve') { throw 'Unrelated file changed' }
+Remove-Item "$legacy\unrelated-user-note.txt"
+$running = @(Get-Process AchievementLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$installed\AchievementLauncher.exe" })
+if ($running.Count -ne 1 -or !$running[0].CloseMainWindow() -or !$running[0].WaitForExit(15000)) { throw 'New per-user app did not start or shut down correctly' }
+Write-Host 'Per-user automatic install and verified legacy cleanup OK'
 Test-LauncherIcon (Join-Path $installed 'AchievementLauncher.exe')
 Test-LauncherWindow $installed
 Test-InPlaceUpdate $installed 'setup' $setup.Path

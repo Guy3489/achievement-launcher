@@ -396,6 +396,7 @@ namespace AchievementLauncher
 
         private sealed class AppSettings
         {
+            public bool AutomaticUpdates { get; set; } = true;
             public bool StartLogo { get; set; } = true;
             public bool TabSidebar { get; set; } = _tabSettings.General.ToggleSidebarWithTab;
             public bool FastDiscussion { get; set; } = _tabSettings.Discussions.FastModeBlockHeavyAssets &&
@@ -656,6 +657,7 @@ namespace AchievementLauncher
             UpdateSearchPlaceholderVisibility();
             UpdateEmptyAchievementsOverlay();
             LoadSettings();
+            ContentRendered += StartupMaintenance;
             if (_settings.StartLogo)
             {
                 PrepareIntro();
@@ -2246,6 +2248,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (ChkConfirmBulkActions != null) ChkConfirmBulkActions.IsChecked = _settings.ConfirmBulkActions;
             if (ChkRestoreLastGame != null) ChkRestoreLastGame.IsChecked = _settings.RestoreLastGame;
             if (FindName("ChkDisconnectOnGameChange") is CheckBox disconnectChk) disconnectChk.IsChecked = _settings.DisconnectOnGameChange;
+            ChkAutomaticUpdates.IsChecked = _settings.AutomaticUpdates;
             ChkStartLogo.IsChecked = _settings.StartLogo;
             ChkTabSidebar.IsChecked = _settings.TabSidebar;
             ChkFastDiscussion.IsChecked = _settings.FastDiscussion;
@@ -2388,6 +2391,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (FindName("ChkAllowFullscreen") is CheckBox allowFullscreenChk)
                 _settings.AllowFullscreen = allowFullscreenChk.IsChecked == true;
             if (FindName("ChkDisconnectOnGameChange") is CheckBox disconnectChk) _settings.DisconnectOnGameChange = disconnectChk.IsChecked == true;
+            _settings.AutomaticUpdates = ChkAutomaticUpdates.IsChecked == true;
             _settings.StartLogo = ChkStartLogo.IsChecked == true;
             _settings.TabSidebar = ChkTabSidebar.IsChecked == true;
             _settings.FastDiscussion = ChkFastDiscussion.IsChecked == true;
@@ -2405,7 +2409,42 @@ private async Task OpenDiscussionsInsideAreaAsync()
             SaveSettings();
         }
 
-        private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e)
+        private readonly CancellationTokenSource _startupCts = new();
+        private bool CanAutoUpdate() => !_closing && _settings.AutomaticUpdates && _running == null &&
+            !_isConnectingSteam && !_disconnecting && _session == null && _steamLock.CurrentCount > 0 &&
+            _autoSaveTimer?.IsEnabled != true && !_achievements.Any(a => a.HasLocalEdit) &&
+            !RouteOverlay.IsVisible && !AchievementDetailOverlay.IsVisible && !SettingsOverlay.IsVisible;
+
+        private async void StartupMaintenance(object? sender, EventArgs e)
+        {
+            ContentRendered -= StartupMaintenance;
+            if (!File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, GitHubUpdateService.Helper))) return;
+            var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            if (args is ["--installed"] or ["--upgrade-machine"])
+            {
+                try
+                {
+                    var note = await LegacyInstall.MigrateAsync(args[0] == "--upgrade-machine", _startupCts.Token);
+                    if (!_closing && note != null) { UpdateStatusText.Text = note; ShowToast(note); }
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception ex)
+                {
+                    if (_closing) return;
+                    LogCrash(ex);
+                    UpdateStatusText.Text = "Старая установка сохранена. Повторите запуск установщика для её удаления.";
+                    ShowToast(UpdateStatusText.Text, true);
+                }
+                return;
+            }
+            // Never repeat a failed update in a restart loop.
+            if (args.Length != 0 || !CanAutoUpdate() || _updateCts != null) return;
+            await CheckUpdatesAsync(true);
+        }
+
+        private async void BtnCheckUpdates_Click(object sender, RoutedEventArgs e) => await CheckUpdatesAsync(false);
+
+        private async Task CheckUpdatesAsync(bool automatic)
         {
             if (_isDownloadingUpdate)
             {
@@ -2420,23 +2459,25 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _updateCts = new CancellationTokenSource();
             var ct = _updateCts.Token;
 
-            var btn = sender as Button;
+            var btn = BtnCheckUpdates;
             if (btn != null) btn.IsEnabled = false;
             if (UpdateStatusText != null) UpdateStatusText.Text = "Проверка обновлений...";
 
             try
             {
                 var info = await _updateService.CheckForUpdateAsync(ct);
+                if (_closing || ct.IsCancellationRequested || _updateCts?.Token != ct) return;
                 if (!info.HasUpdate)
                 {
                     if (UpdateStatusText != null) UpdateStatusText.Text = $"Актуальная версия ({info.CurrentVersion})";
-                    ShowToast($"Установлена актуальная версия {info.CurrentVersion}");
+                    if (!automatic) ShowToast($"Установлена актуальная версия {info.CurrentVersion}");
                     return;
                 }
 
                 _pendingUpdateInfo = info;
                 if (UpdateStatusText != null) UpdateStatusText.Text = $"Доступна {info.LatestVersion}";
 
+                if (automatic && !CanAutoUpdate()) return;
                 if (UpdateCurrentVersionText != null) UpdateCurrentVersionText.Text = info.CurrentVersion;
                 if (UpdateLatestVersionText != null) UpdateLatestVersionText.Text = info.LatestVersion;
                 if (UpdateReleaseNotesText != null)
@@ -2448,6 +2489,11 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
                 ResetUpdateModalState();
                 if (UpdateOverlay != null) UpdateOverlay.Visibility = Visibility.Visible;
+                if (automatic)
+                {
+                    StopIntro();
+                    await InstallUpdateAsync(true);
+                }
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
@@ -2462,13 +2508,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
             {
                 LogCrash(ex);
                 if (UpdateStatusText != null) UpdateStatusText.Text = "Ошибка сети при проверке GitHub";
-                ShowToast("Не удалось связаться с GitHub Releases", isError: true);
+                if (!automatic) ShowToast("Не удалось связаться с GitHub Releases", isError: true);
             }
             catch (Exception ex)
             {
                 LogCrash(ex);
                 if (UpdateStatusText != null) UpdateStatusText.Text = $"Ошибка: {ex.Message}";
-                ShowToast($"Ошибка обновления: {ex.Message}", isError: true);
+                if (!automatic) ShowToast($"Ошибка обновления: {ex.Message}", isError: true);
             }
             finally
             {
@@ -2486,13 +2532,15 @@ private async Task OpenDiscussionsInsideAreaAsync()
             if (UpdateProgressLabel != null) UpdateProgressLabel.Text = "Скачивание обновления…";
             if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = _pendingUpdateInfo?.Portable == true
                 ? "Файлы будут заменены в этой папке. Лаунчер перезапустится сам."
-                : "Лаунчер обновится и перезапустится. Windows может запросить разрешение.";
+                : "Лаунчер сам заменит файлы и перезапустится.";
             if (BtnUpdateLater != null) { BtnUpdateLater.Content = "Позже"; BtnUpdateLater.IsEnabled = true; }
             if (BtnInstallUpdate != null) { BtnInstallUpdate.Content = "Обновить сейчас"; BtnInstallUpdate.IsEnabled = true; }
             if (BtnCloseUpdateModal != null) BtnCloseUpdateModal.IsEnabled = true;
         }
 
-        private async void BtnInstallUpdate_Click(object sender, RoutedEventArgs e)
+        private async void BtnInstallUpdate_Click(object sender, RoutedEventArgs e) => await InstallUpdateAsync(false);
+
+        private async Task InstallUpdateAsync(bool automatic)
         {
             var pending = _pendingUpdateInfo;
             if (pending?.DownloadUrl == null || _isDownloadingUpdate) return;
@@ -2518,7 +2566,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 });
                 package = await _updateService.DownloadPackageAsync(pending, progress, ct);
                 ct.ThrowIfCancellationRequested();
-                if (_isConnectingSteam || _disconnecting || _steamLock.CurrentCount == 0 ||
+                if ((automatic && !CanAutoUpdate()) || _isConnectingSteam || _disconnecting || _steamLock.CurrentCount == 0 ||
                     _autoSaveTimer?.IsEnabled == true || (IsSteamConnectedToCurrentGame() && _achievements.Any(a => a.HasLocalEdit)))
                     throw new InvalidOperationException("Дождитесь сохранения изменений Steam и повторите обновление.");
                 _preparingUpdate = true;
@@ -4818,7 +4866,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                          _sidebarTimer, _toastTimer, _seasonTimer })
                 if (timer != null) Cleanup(timer.Stop);
             _seasonStopwatch.Stop();
-            foreach (var source in new[] { _routeVideoCts, _videoLoadCts, _connectCts, _achDetailCts,
+            foreach (var source in new[] { _startupCts, _routeVideoCts, _videoLoadCts, _connectCts, _achDetailCts,
                          _gameTypeScanCts, _iconCts, _detailsCts, _updateCts })
             {
                 if (source == null) continue;

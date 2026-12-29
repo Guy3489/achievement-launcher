@@ -152,7 +152,7 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
         }
         foreach (var toggle in new[] { w.ChkShowAppIds, w.ChkCompactGames, w.ChkShowAchDescriptions, w.ChkReducedMotion,
             w.ChkConfirmBulkActions, w.ChkPinAchievementsToTop, w.ChkRestoreLastGame, w.ChkDisconnectOnGameChange,
-            w.ChkOpenLinksInSteam, w.ChkAllowFullscreen, w.ChkAutoTrack, w.ChkStartLogo, w.ChkTabSidebar, w.ChkFastDiscussion })
+            w.ChkOpenLinksInSteam, w.ChkAllowFullscreen, w.ChkAutoTrack, w.ChkStartLogo, w.ChkTabSidebar, w.ChkFastDiscussion, w.ChkAutomaticUpdates })
         {
             Check(toggle.IsEnabled && toggle.Visibility == System.Windows.Visibility.Visible &&
                 pages.Any(p => p.IsAncestorOf(toggle)), "available setting " + toggle.Name);
@@ -415,6 +415,12 @@ try
     catch (InvalidDataException) { Check(true, "standalone downloader rejects corruption"); }
 
     var installedRoot = Directory.CreateDirectory(Path.Combine(root.FullName, "installed")).FullName;
+    var uninstaller = Path.Combine(installedRoot, "unins000.exe");
+    Check(LegacyInstall.Match(installedRoot, installedRoot, "Guy3489", "\"" + uninstaller + "\"") == uninstaller &&
+        LegacyInstall.Match(installedRoot, installedRoot, "Other", uninstaller) == null &&
+        LegacyInstall.Match(installedRoot, installedRoot, "Guy3489", uninstaller + " /arg") == null &&
+        LegacyInstall.Match(installedRoot, installedRoot, "Guy3489", Path.Combine(root.FullName, "unins000.exe")) == null,
+        "only registered legacy uninstaller in expected directory");
     Check(GitHubUpdateService.IsPortable(installedRoot), "portable mode");
     File.WriteAllText(Path.Combine(installedRoot, "unins000.exe"), "");
     File.WriteAllText(Path.Combine(installedRoot, "unins000.dat"), "");

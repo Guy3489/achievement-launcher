@@ -45,8 +45,8 @@ public partial class DownloadWindow : Window
                 version = release.Tag;
                 Heading.Text = "Доступна версия " + version;
                 Percent.Text = Size(asset.Size);
-                Detail.Text = "Установщик включает .NET 10. После загрузки мы проверим файл и предложим начать установку.";
-                Primary.Content = "Скачать";
+                Detail.Text = "После проверки SHA-256 лаунчер установится для текущего пользователя и запустится автоматически.";
+                Primary.Content = "Скачать и установить";
                 Bar.Value = 0;
                 return;
             }
@@ -74,10 +74,7 @@ public partial class DownloadWindow : Window
                 verifiedFile = target;
                 Bar.Value = 100;
                 Percent.Text = "100%";
-                Heading.Text = "Установщик готов";
                 Detail.Text = $"Версия {version}   •   {Size(asset.Size)}   •   SHA-256 совпадает";
-                Primary.Content = "Установить";
-                return;
             }
 
             Heading.Text = "Запускаем установщик…";
@@ -85,13 +82,17 @@ public partial class DownloadWindow : Window
             {
                 await Task.Run(() => Downloads.Verify(file, asset), ct);
                 ct.ThrowIfCancellationRequested();
-                using var process = Process.Start(new ProcessStartInfo(verifiedFile) { UseShellExecute = true })
+                using var process = Process.Start(new ProcessStartInfo(verifiedFile)
+                {
+                    UseShellExecute = true, WorkingDirectory = folder,
+                    Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /NORESTARTAPPLICATIONS /ALSTART=1"
+                })
                     ?? throw new InvalidOperationException("Не удалось запустить установщик.");
                 Heading.Text = "Установка";
-                Detail.Text = "Следуйте инструкциям мастера установки.";
+                Detail.Text = "Файлы обновляются автоматически. Лаунчер откроется сам.";
                 Secondary.IsEnabled = false;
                 await Task.Run(() => process.WaitForExit());
-                if (process.ExitCode != 0) throw new InvalidOperationException("Мастер установки завершился без установки.");
+                if (process.ExitCode != 0) throw new InvalidOperationException("Установка не завершена. Закройте лаунчер и повторите попытку.");
             }
             closing = true;
         }

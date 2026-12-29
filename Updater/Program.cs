@@ -61,7 +61,7 @@ internal static class Program
                 var info = new ProcessStartInfo(package)
                 {
                     WorkingDirectory = Work, UseShellExecute = true,
-                    Arguments = "/SILENT /SUPPRESSMSGBOXES /SP- /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /DIR=\"" + root + "\""
+                    Arguments = "/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS /DIR=\"" + root + "\""
                 };
                 using var setup = Process.Start(info);
                 if (setup == null) throw new IOException("Windows не запустила установщик.");

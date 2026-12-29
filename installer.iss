@@ -11,7 +11,7 @@ AppVersion={#BuildVersion}
 VersionInfoVersion={#BuildVersion}
 AppPublisher=Guy3489
 AppPublisherURL=https://github.com/Guy3489/achievement-launcher
-DefaultDirName={autopf}\AchievementLauncher
+DefaultDirName={localappdata}\Programs\AchievementLauncher
 DefaultGroupName=Achievement Launcher
 OutputDir=dist
 OutputBaseFilename=AchievementLauncher-Setup-win-x64
@@ -19,7 +19,14 @@ Compression=lzma2/fast
 SolidCompression=yes
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
+ShowLanguageDialog=no
+DisableStartupPrompt=yes
+DisableWelcomePage=yes
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+DisableFinishedPage=yes
 UsePreviousAppDir=yes
 CloseApplications=yes
 RestartApplications=no
@@ -31,15 +38,42 @@ WizardStyle=modern
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
-[Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autoprograms}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; IconFilename: "{app}\{#Launcher}"; WorkingDir: "{app}"
-Name: "{autodesktop}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; IconFilename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\Achievement Launcher"; Filename: "{app}\{#Launcher}"; IconFilename: "{app}\{#Launcher}"; WorkingDir: "{app}"
 
 [Run]
-Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,Achievement Launcher}"; Flags: postinstall nowait skipifsilent runasoriginaluser
+Filename: "{app}\{#Launcher}"; WorkingDir: "{app}"; Parameters: "{code:StartMode}"; Flags: nowait runasoriginaluser; Check: LaunchRequested
+
+[Code]
+var
+  Redirected: Boolean;
+
+function StartMode(Param: String): String;
+begin
+  if Redirected then Result := '--upgrade-machine'
+  else Result := '--installed';
+end;
+
+function LaunchRequested: Boolean;
+begin
+  Result := Redirected or (not WizardSilent) or (ExpandConstant('{param:ALSTART|0}') = '1');
+end;
+
+procedure InitializeWizard;
+var
+  Target: String;
+begin
+  { Previous helpers pass /DIR pointing at their machine-wide installation.
+    Install the new build first. It will check the old registration after startup. }
+  Target := AddBackslash(Uppercase(ExpandFileName(WizardDirValue)));
+  if (Pos(AddBackslash(Uppercase(ExpandConstant('{commonpf64}'))), Target) = 1) or
+     (Pos(AddBackslash(Uppercase(ExpandConstant('{commonpf32}'))), Target) = 1) then
+  begin
+    Redirected := True;
+    WizardForm.DirEdit.Text := ExpandConstant('{localappdata}\Programs\AchievementLauncher');
+  end;
+end;

@@ -1505,6 +1505,18 @@
                             </StackPanel>
                             <StackPanel x:Name="PageUpdate">
                                 <TextBlock Text="Система" FontSize="14" Foreground="{DynamicResource AccentBlue}" FontWeight="SemiBold" Margin="2,6,0,10"/>
+                                <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8"
+                                        BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkAutomaticUpdates" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}"
+                                                  VerticalAlignment="Center" AutomationProperties.Name="Обновляться автоматически" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                        <StackPanel Margin="0,0,12,0">
+                                            <TextBlock Text="Обновляться автоматически" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                            <TextBlock Text="При запуске проверять новую версию, заменять файлы и перезапускать лаунчер. Во время игры обновление отложится."
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}"
                                     BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,8">
 								<Grid>

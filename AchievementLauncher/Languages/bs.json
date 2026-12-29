@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "Pokretač postignuća na GitHubu • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "Provjerite biblioteku sa Steam-om",
   "Start Steam": "Pokreni Steam",
   "Search games": "Traži igrice",
@@ -296,7 +296,7 @@
   "Steam profile · {0}": "Steam profil · {0}",
   "Local · {0} · verified installs: {1}": "Lokalno · {0} · potvrđene instalacije: {1}",
   "Steam library · {0}": "Steam biblioteka · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Skeniranje: {0}/{1} Igre: {2} · Demo: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Skeniranje: {0}/{1}\nIgre: {2} · Demo: {3}",
   "Sorted Z to A": "Poređano od Z do A",
   ". Click to reverse.": ". Kliknite za obrnuto.",
   "No games match this search": "Nijedna igra ne odgovara ovoj pretrazi",

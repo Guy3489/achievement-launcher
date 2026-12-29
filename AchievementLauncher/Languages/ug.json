@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "GitHub دىكى مۇۋەپپەقىيەت قوزغىغۇچى • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "پار بىلەن كۈتۈپخانىنى تەكشۈرۈڭ",
   "Start Steam": "قوزغىتىش ھور",
   "Search games": "ئىزدەش ئويۇنلىرى",
@@ -266,6 +266,7 @@
   "Cancelling download…": "چۈشۈرۈشنى ئەمەلدىن قالدۇرۇش…",
   "Checking for updates…": "يېڭىلانمىلارنى تەكشۈرۈش…",
   "Up to date ({0})": "ئەڭ يېڭى ({0})",
+  "You have the latest version {0}": "ئەڭ يېڭى نەشرىڭىز {0}",
   "GitHub check timed out": "GitHub تەكشۈرۈش ۋاقتى توشتى",
   "Check cancelled": "تەكشۈرۈش ئەمەلدىن قالدۇرۇلدى",
   "Update check cancelled": "يېڭىلاش تەكشۈرۈشى ئەمەلدىن قالدۇرۇلدى",
@@ -294,7 +295,7 @@
   "Steam profile · {0}": "پار ئارخىپى · {0}",
   "Local · {0} · verified installs: {1}": "يەرلىك · {0} · دەلىللەنگەن قاچىلاش: {1}",
   "Steam library · {0}": "پار كۈتۈپخانىسى · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "سىكانىرلاش: {0} / {1} ئويۇنلار: {2} · كۆرسەتمە: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "سىكانىرلاش: {0} / {1}\nئويۇنلار: {2} · كۆرسەتمە: {3}",
   "Sorted Z to A": "Z غا A تۈرگە ئايرىلدى",
   ". Click to reverse.": ". كەينىگە چېكىڭ.",
   "No games match this search": "ھېچقانداق ئويۇن بۇ ئىزدەشكە ماس كەلمەيدۇ",

@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "GitHubдагы жетишкендикти ишке киргизгич • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "Steam менен китепкананы текшериңиз",
   "Start Steam": "Steamди иштетиңиз",
   "Search games": "Оюндарды издөө",
@@ -296,7 +296,7 @@
   "Steam profile · {0}": "Steam профили · {0}",
   "Local · {0} · verified installs: {1}": "Жергиликтүү · {0} · текшерилген орнотуулар: {1}",
   "Steam library · {0}": "Steam китепканасы · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Скандоо: {0}/{1} Оюндар: {2} · Демонстрациялар: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Скандоо: {0}/{1}\nОюндар: {2} · Демонстрациялар: {3}",
   "Sorted Z to A": "Зден Ага чейин сорттолгон",
   ". Click to reverse.": ". Артка кайтаруу үчүн басыңыз.",
   "No games match this search": "Бул издөөгө эч кандай оюн туура келбейт",

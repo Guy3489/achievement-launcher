@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher a GitHub • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "Comprova la biblioteca amb Steam",
   "Start Steam": "Iniciar Steam",
   "Search games": "Cerca jocs",
@@ -296,7 +296,7 @@
   "Steam profile · {0}": "Perfil de Steam · {0}",
   "Local · {0} · verified installs: {1}": "Local · {0} · instal·lacions verificades: {1}",
   "Steam library · {0}": "Biblioteca de Steam · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Escaneig: {0}/{1} Jocs: {2} · Demos: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Escaneig: {0}/{1}\nJocs: {2} · Demos: {3}",
   "Sorted Z to A": "Ordenat de Z a A",
   ". Click to reverse.": ". Feu clic per revertir.",
   "No games match this search": "Cap joc coincideix amb aquesta cerca",

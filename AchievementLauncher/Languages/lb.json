@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "Erreeche Launcher op GitHub • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "Kontrolléiert d'Bibliothéik mat Steam",
   "Start Steam": "Start Steam",
   "Search games": "Spiller sichen",
@@ -296,7 +296,7 @@
   "Steam profile · {0}": "Steam Profil · {0}",
   "Local · {0} · verified installs: {1}": "Lokal · {0} · verifizéiert Installatiounen: {1}",
   "Steam library · {0}": "Steam-Bibliothéik · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Scannen: {0}/{1} Spiller: {2} · Demos: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Scannen: {0}/{1}\nSpiller: {2} · Demos: {3}",
   "Sorted Z to A": "Zortéiert Z bis A",
   ". Click to reverse.": ". Klickt fir zréckzekréien.",
   "No games match this search": "Keng Spiller passen dës Sich",
@@ -406,6 +406,7 @@
   "Platforms": "Plattformen",
   "DLC": "DLC",
   "Languages": "Sproochen",
+  "minimum": "minimum",
   "recommended": "recommandéiert",
   "Language": "Sprooch",
   "No matching languages": "Keng passende Sproochen",

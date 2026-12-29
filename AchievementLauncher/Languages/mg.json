@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "Launcher zava-bita ao amin'ny GitHub • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "Jereo ny tranomboky amin'ny Steam",
   "Start Steam": "Atombohy ny Steam",
   "Search games": "Fikarohana lalao",
@@ -76,6 +76,7 @@
   "Access is checked after connecting to Steam.": "Jereo ny fidirana rehefa avy mifandray amin'ny Steam.",
   "Show details, guides and videos": "Asehoy ny antsipiriany, torolalana ary horonan-tsary",
   "How to unlock this achievement": "Ahoana no hamahana ity zava-bita ity",
+  "Add to my route": "Ampio amin'ny lalako",
   "Pin or unpin at the top": "Tsindrio na esorina amin'ny tampony",
   "Select a game in the library": "Misafidiana lalao ao amin'ny tranomboky",
   "Next goal": "Tanjona manaraka",
@@ -295,7 +296,7 @@
   "Steam profile · {0}": "Profil etona · {0}",
   "Local · {0} · verified installs: {1}": "Eo an-toerana · {0} · fametrahana voamarina: {1}",
   "Steam library · {0}": "Famakiam-boky etona · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Scan: {0}/{1} Lalao: {2} · Demo: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Scan: {0}/{1}\nLalao: {2} · Demo: {3}",
   "Sorted Z to A": "Nalahatra Z hatramin'ny A",
   ". Click to reverse.": ". Tsindrio raha hivadika.",
   "No games match this search": "Tsy misy lalao mifanandrify amin'ity fikarohana ity",

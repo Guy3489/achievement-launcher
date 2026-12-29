@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "Spúšťač úspechov na GitHub • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "Skontrolujte knižnicu pomocou služby Steam",
   "Start Steam": "Spustite Steam",
   "Search games": "Hľadať hry",
@@ -296,7 +296,7 @@
   "Steam profile · {0}": "Profil Steam · {0}",
   "Local · {0} · verified installs: {1}": "Miestne · {0} · overené inštalácie: {1}",
   "Steam library · {0}": "Knižnica Steam · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Skenovanie: {0}/{1} Hry: {2} · Ukážky: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Skenovanie: {0}/{1}\nHry: {2} · Ukážky: {3}",
   "Sorted Z to A": "Zoradené od Z po A",
   ". Click to reverse.": ". Kliknutím prejdete späť.",
   "No games match this search": "Tomuto vyhľadávaniu nezodpovedajú žiadne hry",

@@ -1,5 +1,5 @@
 {
-  "Achievement Launcher on GitHub • Guy3489": "Saavutuste käivitaja GitHubis • Guy3489",
+  "Achievement Launcher on GitHub • Guy3489": "Achievement Launcher · GitHub · Guy3489",
   "Check library with Steam": "Kontrollige teeki Steami abil",
   "Start Steam": "Käivitage Steam",
   "Search games": "Otsi mänge",
@@ -296,7 +296,7 @@
   "Steam profile · {0}": "Steami profiil · {0}",
   "Local · {0} · verified installs: {1}": "Kohalik · {0} · kinnitatud installid: {1}",
   "Steam library · {0}": "Steami teek · {0}",
-  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Skannimine: {0}/{1} Mängud: {2} · Demod: {3}",
+  "Scanning: {0}/{1}\nGames: {2} · Demos: {3}": "Skannimine: {0}/{1}\nMängud: {2} · Demod: {3}",
   "Sorted Z to A": "Sorditud Z kuni A",
   ". Click to reverse.": ". Klõpsake tagasipööramiseks.",
   "No games match this search": "Sellele otsingule ei vasta ükski mäng",

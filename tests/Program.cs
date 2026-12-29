@@ -335,10 +335,10 @@ try
         var labels = UiLanguage.Read(language.Code);
         if (labels.Count < 19 || labels.Any(pair => string.IsNullOrWhiteSpace(pair.Value)))
             throw new Exception("Incomplete language " + language.Code + " " + labels.Count);
-        foreach (var (key,value) in labels)
+        foreach (var (labelKey,labelValue) in labels)
         {
             static string Markers(string text) => string.Join("/", System.Text.RegularExpressions.Regex.Matches(text, @"\{[0-9]+\}").Select(m=>m.Value).Order());
-            if (Markers(key) != Markers(value)) throw new Exception("Format tokens differ in " + language.Code + " " + key);
+            if (Markers(labelKey) != Markers(labelValue)) throw new Exception("Format tokens differ in " + language.Code + " " + labelKey);
         }
     }
     Console.WriteLine("OK language dictionaries " + InterfaceLocales.Available.Length);

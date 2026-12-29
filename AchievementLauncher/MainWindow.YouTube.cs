@@ -28,22 +28,29 @@ internal sealed record YouTubeClip(string Id, string Title, string Channel)
     private static string Normalize(string s) => Regex.Replace(s.ToLowerInvariant(), @"[^\p{L}\d]+", " ").Trim();
     private static string Runs(JsonElement node, string key)
     {
-        if (!node.TryGetProperty(key, out var obj) || !obj.TryGetProperty("runs", out var runs)) return "";
+        if (!node.TryGetProperty(key, out var obj)) return "";
+        if (obj.TryGetProperty("simpleText", out var text)) return text.GetString() ?? "";
+        if (!obj.TryGetProperty("runs", out var runs) || runs.ValueKind != JsonValueKind.Array) return "";
         return string.Concat(runs.EnumerateArray().Select(r => r.GetProperty("text").GetString()));
     }
 
-    internal static List<YouTubeClip> Find(string html, string game, string? studio)
+    internal static List<YouTubeClip> ReadResults(string html)
     {
-        string title = Normalize(game);
-        if (title.Length == 0) return [];
-        var candidates = new List<(YouTubeClip Clip, int Rank)>();
-        foreach (Match match in Regex.Matches(html, @"""videoRenderer""\s*:\s*"))
+        var clips = new List<YouTubeClip>();
+        var bytes = Encoding.UTF8.GetBytes(html);
+        ReadOnlySpan<byte> remaining = bytes;
+        ReadOnlySpan<byte> key = "\"videoRenderer\""u8;
+        for (int i = 0; i < 80; i++)
         {
-            int start = match.Index + match.Length;
+            int offset = remaining.IndexOf(key);
+            if (offset < 0) break;
+            remaining = remaining[(offset + key.Length)..];
+            int colon = remaining[..Math.Min(16, remaining.Length)].IndexOf((byte)':');
+            if (colon < 0) continue;
+            remaining = remaining[(colon + 1)..];
             try
             {
-                var chunk = Encoding.UTF8.GetBytes(html.Substring(start, Math.Min(65000, html.Length - start)));
-                var reader = new Utf8JsonReader(chunk);
+                var reader = new Utf8JsonReader(remaining[..Math.Min(262144, remaining.Length)]);
                 using var doc = JsonDocument.ParseValue(ref reader);
                 var value = doc.RootElement;
                 if (!value.TryGetProperty("videoId", out var videoId) || videoId.GetString() is not string id ||
@@ -51,19 +58,31 @@ internal sealed record YouTubeClip(string Id, string Title, string Channel)
                 string name = Runs(value, "title");
                 string channel = Runs(value, "ownerText");
                 if (channel.Length == 0) channel = Runs(value, "longBylineText");
-                string n = " " + Normalize(name) + " ";
-                if (!n.Contains(" " + title + " ") || (!n.Contains(" trailer ") && !n.Contains(" трейлер "))) continue;
-                if (Regex.IsMatch(n, @" (fan|fanmade|concept|reaction|reacts|parody|unofficial|fake|review|реакция|концепт|фанатский|обзор) ")) continue;
-                bool developer = !string.IsNullOrWhiteSpace(studio) && Normalize(studio) == Normalize(channel);
-                bool official = n.Contains(" official ") || n.Contains(" официальный ");
-                bool release = n.Contains(" launch ") || n.Contains(" release ") || n.Contains(" релизный ");
-                if (!developer && !official && !release) continue;
-                int score = (developer ? 8 : 0) + (official ? 4 : 0) + (release ? 2 : 0);
-                if (n.Contains(" dlc ") || n.Contains(" update ")) score -= 5;
-                candidates.Add((new(id, name, channel), score));
-                if (candidates.Count >= 12) break;
+                if (name.Length > 0) clips.Add(new(id, name, channel));
             }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException) { }
+        }
+        return clips;
+    }
+
+    internal static List<YouTubeClip> Find(string html, string game, string? studio)
+    {
+        string title = Normalize(game);
+        if (title.Length == 0) return [];
+        var candidates = new List<(YouTubeClip Clip, int Rank)>();
+        foreach (var (id, name, channel) in ReadResults(html))
+        {
+            string n = " " + Normalize(name) + " ";
+            if (!n.Contains(" " + title + " ") || (!n.Contains(" trailer ") && !n.Contains(" трейлер "))) continue;
+            if (Regex.IsMatch(n, @" (fan|fanmade|concept|reaction|reacts|parody|unofficial|fake|review|реакция|концепт|фанатский|обзор) ")) continue;
+            bool developer = !string.IsNullOrWhiteSpace(studio) && Normalize(studio) == Normalize(channel);
+            bool official = n.Contains(" official ") || n.Contains(" официальный ");
+            bool release = n.Contains(" launch ") || n.Contains(" release ") || n.Contains(" релизный ");
+            if (!developer && !official && !release) continue;
+            int score = (developer ? 8 : 0) + (official ? 4 : 0) + (release ? 2 : 0);
+            if (n.Contains(" dlc ") || n.Contains(" update ")) score -= 5;
+            candidates.Add((new(id, name, channel), score));
+            if (candidates.Count >= 12) break;
         }
         return candidates.OrderByDescending(c => c.Rank).Select(c => c.Clip).DistinctBy(c => c.Id).Take(3).ToList();
     }

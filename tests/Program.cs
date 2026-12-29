@@ -170,6 +170,63 @@ try
     Check(SteamGameLoader.ReadAppIds("""{ "123" { "789" {} } "456" { "txt" "}" } }""")
         .SequenceEqual(new uint[] { 123, 456 }), "exclude nested numeric keys");
 
+    var goal = new GuideTarget(620, "Portal 2", ["Босс ямы", "Pit Boss"]);
+    var guideVideos = AchievementGuides.RankClips(goal, [
+        new("00000000001", "Portal 2 All achievements guide", "x"),
+        new("00000000002", "Other Game Pit Boss Achievement Guide", "x"),
+        new("00000000003", "Portal 2 Pit Boss II Trophy Guide", "x"),
+        new("00000000004", "Portal 2 Pit Boss Trailer", "x"),
+        new("00000000005", "Portal 2 Pit Boss Trophy Guide", "a"),
+        new("00000000005", "Pit Boss Achievement Guide Portal 2", "a"),
+        new("00000000006", "Portal 2 Как получить достижение «Босс ямы»", "b"),
+        new("00000000007", "Portal 2 Pit Boss Achievement", "c"),
+        new("00000000008", "Portal 2 Pit Boss Trophy", "d")]);
+    Check(guideVideos.Select(c => c.Id).SequenceEqual(["00000000006", "00000000005", "00000000007"]),
+        "three distinct matching guides, local title first");
+    Check(AchievementGuides.RankClips(goal, [new("12345678901", "Portal 2 no guide here", "a")]).Count == 0,
+        "no unrelated video fallback");
+    const string stats = """{\"api_name\":\"ACH.WRONG\",\"name\":\"Other\",\"description\":\"x\"},{\"api_name\":\"ACH.COMPLIANT\",\"name\":\"Pit Boss\",\"description\":\"Desc\"}""";
+    Check(AchievementGuides.Localized(stats, "ACH.COMPLIANT") == ("Pit Boss","Desc"), "localized guide title by Steam API key");
+    const string guidesHtml = """
+        <a class="workshopItemCollection ugc" data-appid="42" data-publishedfileid="51"><div class="workshopItemTitle">Pit Boss</div></a>
+        <a class="workshopItemCollection ugc" data-appid="620" data-publishedfileid="52"><div class="workshopItemTitle">Achievement Guide</div><div class="workshopItemShortDesc">All</div></a>
+        <a class="workshopItemCollection" data-appid="620" data-publishedfileid="53"><div class="workshopItemTitle">How to get &quot;Pit Boss&quot;</div></a>
+        """;
+    var pages = AchievementGuides.ReadList(guidesHtml, 620);
+    Check(pages.Count == 2 && AchievementGuides.Direct(pages[0], goal) == null &&
+        AchievementGuides.Direct(pages[1], goal)?.Url == "https://steamcommunity.com/sharedfiles/filedetails/?id=53",
+        "Steam direct guide and app isolation");
+    const string walkthrough = """
+        <div class="subSection detailBox" id="12345"><div class="subSectionTitle">Chapter 9</div>
+        <div class="subSectionDesc"><b>Achievement #27 – Pit Boss:</b><br>Specific instructions.</div></div>
+        """;
+    var hit = AchievementGuides.Section(walkthrough, pages[0], goal);
+    Check(hit != null && hit.Url.Contains("#12345:~:text=") && hit.Excerpt.Contains("Specific instructions"), "target Steam section");
+    Check(AchievementGuides.Section("<div class='comment'>Pit Boss</div>", pages[0], goal) == null, "exclude comment-only matches");
+
+    if (Environment.GetEnvironmentVariable("CHECK_GUIDES") == "true")
+    {
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All });
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+        using var timeout = new CancellationTokenSource(25000);
+        var lookup = new AchievementGuides(http);
+        var portal = new GuideTarget(620, "Portal 2", ["Pit Boss"]);
+        var english = await lookup.English(620, "ACH.COMPLIANT", timeout.Token);
+        Console.WriteLine("Live Steam metadata " + (english.Name == "Pit Boss"));
+        try
+        {
+            var steamHit = await lookup.Steam(portal, timeout.Token);
+            Console.WriteLine("Live Steam guide " + (steamHit?.Url ?? "none"));
+        }
+        catch (Exception ex) { Console.WriteLine("Live Steam unavailable " + ex.Message); }
+        try
+        {
+            var ytHits = await lookup.Videos(portal, timeout.Token);
+            Console.WriteLine("Live YouTube guides " + ytHits.Count + " " + string.Join(" ", ytHits.Select(c => c.Id)));
+        }
+        catch (Exception ex) { Console.WriteLine("Live YouTube unavailable " + ex.Message); }
+    }
+
     const string videoSearch = """
         {"videoRenderer":{"videoId":"12345678901","title":{"runs":[{"text":"Example Game Fan Trailer"}]}}}
         {"videoRenderer":{"videoId":"12345678902","title":{"runs":[{"text":"Another Game Official Trailer"}]}}}

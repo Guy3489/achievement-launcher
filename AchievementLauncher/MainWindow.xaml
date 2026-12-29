@@ -1626,7 +1626,7 @@
 		<Grid x:Name="AchievementDetailOverlay" IsVisibleChanged="AnyOverlay_IsVisibleChanged" Grid.ColumnSpan="2"
               Background="{DynamicResource BgOverlay}" Visibility="Collapsed"
               Panel.ZIndex="85" MouseLeftButtonDown="AchievementDetailOverlay_MouseLeftButtonDown">
-			<Border Width="540" MaxHeight="660"
+			<Border Width="660" MaxHeight="690"
                     Background="{DynamicResource BgPanel}"
                     BorderBrush="{DynamicResource BorderControl}"
                     BorderThickness="1" CornerRadius="14" Padding="22"
@@ -1684,16 +1684,24 @@
 
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,12" Margin="0,0,0,12">
 								<StackPanel>
-									<TextBlock Text="Гайды по получению" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
-
-									<Grid>
+									<DockPanel Margin="0,0,0,8">
+                                        <Button DockPanel.Dock="Right" Content="Повторить поиск" Height="28" Padding="10,0"
+                                                Style="{StaticResource BtnSecondaryAction}" Click="RetryGuides_Click"/>
+                                        <TextBlock Text="Руководство Steam" VerticalAlignment="Center" FontSize="13"
+                                                   FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="SteamGuideStatus" TextWrapping="Wrap" FontSize="13" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimary}"/>
+                                    <TextBlock x:Name="SteamGuideExcerpt" Margin="0,4,0,10" TextWrapping="Wrap" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondary}"/>
+                                    <Grid>
 										<Grid.ColumnDefinitions>
 											<ColumnDefinition Width="*"/>
 											<ColumnDefinition Width="8"/>
 											<ColumnDefinition Width="*"/>
 										</Grid.ColumnDefinitions>
 
-										<Button x:Name="BtnAchGuideSteam" Grid.Column="0" Content="Гайды Steam" Height="32" Style="{StaticResource BtnSecondaryAction}" ToolTip="Открыть поиск руководств по этому достижению в клиенте Steam" Click="BtnAchGuideSteam_Click"/>
+										<Button x:Name="BtnAchGuideSteam" Grid.Column="0" Content="Открыть гайд Steam" IsEnabled="False" Height="32" Style="{StaticResource BtnSecondaryAction}" ToolTip="Открыть найденную инструкцию по этому достижению" Click="BtnAchGuideSteam_Click"/>
 										<Button x:Name="BtnAchGuideGoogle" Grid.Column="2" Content="Найти в Google" Height="32" Style="{StaticResource BtnSecondaryAction}" ToolTip="Найти текстовый гайд в браузере" Click="BtnAchGuideGoogle_Click"/>
 									</Grid>
 								</StackPanel>
@@ -1701,7 +1709,7 @@
 
 							<Border Background="{DynamicResource BgAchItem}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1" CornerRadius="10" Padding="14,12">
 								<StackPanel>
-									<TextBlock Text="Видео по получению (3)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
+									<TextBlock x:Name="VideoGuideStatus" TextWrapping="Wrap" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Margin="0,0,0,8"/>
 
 									<ItemsControl x:Name="AchDetailVideosList">
 										<ItemsControl.ItemsPanel>
@@ -1712,7 +1720,7 @@
 										<ItemsControl.ItemTemplate>
 											<DataTemplate>
 												<Button Click="BtnOpenAchVideo_Click"
-														Tag="{Binding Url}"
+														Tag="{Binding Url}" ToolTip="{Binding Title}"
 														Margin="4,0"
 														Padding="0"
 														Background="{DynamicResource BgElevated}"

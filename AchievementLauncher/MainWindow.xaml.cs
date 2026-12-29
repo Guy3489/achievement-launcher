@@ -4541,79 +4541,129 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 AchDetailMeta.Visibility = metaParts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
 
+            uint appId = GetSelectedGameAppId();
             string gameName = _currentGame?.Name ?? SelectedGameTitle?.Text ?? string.Empty;
-            string achName = string.IsNullOrWhiteSpace(item.Name) ? item.Id : item.Name;
-            string baseQuery = $"{gameName} {achName} achievement".Trim();
-
-            var videos = new List<AchievementVideoLink>
-            {
-                new AchievementVideoLink
-                {
-                    Title = "Гайд (YouTube)",
-                    Subtitle = "Поиск по видео",
-                    Url = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode(baseQuery + " guide")}"
-                },
-                new AchievementVideoLink
-                {
-                    Title = "На русском",
-                    Subtitle = "Как получить",
-                    Url = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode($"{gameName} {achName} достижение как получить")}"
-                },
-                new AchievementVideoLink
-                {
-                    Title = "Короткий разбор",
-                    Subtitle = "Walkthrough / Shorts",
-                    Url = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode(baseQuery + " walkthrough")}"
-                }
-            };
-
-            if (AchDetailVideosList != null)
-                AchDetailVideosList.ItemsSource = videos;
-
-            if (AchievementDetailOverlay != null)
-                AchievementDetailOverlay.Visibility = Visibility.Visible;
-
-            if (_currentGame != null)
-            {
-                uint appId = _currentGame.AppId;
-                _ = LoadAchievementMetaAndVideosAsync(appId, item, gameName, videos, needsDescription, ct);
-            }
+            AchDetailVideosList.ItemsSource = null;
+            BtnAchGuideSteam.Tag = null;
+            BtnAchGuideSteam.Content = "Открыть гайд Steam";
+            BtnAchGuideSteam.IsEnabled = false;
+            SteamGuideStatus.Text = "Ищу инструкцию по этому достижению…";
+            SteamGuideExcerpt.Text = "";
+            VideoGuideStatus.Text = "Ищу видео по этому достижению…";
+            AchievementDetailOverlay.Visibility = Visibility.Visible;
+            _ = LoadGuidesAsync(appId, gameName, item, needsDescription, ct);
         }
 
-        private async Task LoadAchievementMetaAndVideosAsync(
-            uint appId,
-            AchievementItem item,
-            string gameName,
-            List<AchievementVideoLink> videoSlots,
-            bool needsDescription,
-            CancellationToken ct)
-        {
-            if (needsDescription)
-            {
-                var (foundName, foundDesc) = await FetchAchievementInfoFromSteamAsync(appId, item.Id, item.Name, ct);
-                if (!ct.IsCancellationRequested && _selectedDetailAchievement == item)
-                {
-                    if (!string.IsNullOrWhiteSpace(foundName) && string.Equals(item.Name, item.Id, StringComparison.OrdinalIgnoreCase))
-                    {
-                        item.Name = foundName;
-                        if (AchDetailTitle != null) AchDetailTitle.Text = foundName;
-                    }
+        private readonly AchievementGuides _guides = new(_iconHttpClient);
 
-                    if (!string.IsNullOrWhiteSpace(foundDesc))
+        private async Task LoadGuidesAsync(uint appId, string game, AchievementItem item, bool needsDescription, CancellationToken ct)
+        {
+            bool Current() => !ct.IsCancellationRequested && !_closing && _selectedDetailAchievement == item &&
+                GetSelectedGameAppId() == appId && AchievementDetailOverlay.Visibility == Visibility.Visible;
+            try
+            {
+                if (appId == 0 || string.IsNullOrWhiteSpace(game))
+                {
+                    SteamGuideStatus.Text = VideoGuideStatus.Text = "Сначала выберите игру.";
+                    return;
+                }
+                var english = await Task.Run(() => _guides.English(appId, item.Id, ct), ct);
+                if (!Current()) return;
+                if (needsDescription)
+                {
+                    string? foundName = english.Name, foundDesc = english.Description;
+                    if (string.IsNullOrWhiteSpace(foundName) && string.IsNullOrWhiteSpace(foundDesc))
                     {
-                        item.Description = foundDesc;
-                        if (AchDetailDescription != null) AchDetailDescription.Text = foundDesc;
+                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        limit.CancelAfter(TimeSpan.FromSeconds(4));
+                        (foundName, foundDesc) = await FetchAchievementInfoFromSteamAsync(appId, item.Id, item.Name, limit.Token);
+                        if (!Current()) return;
                     }
-                    else if (AchDetailDescription != null && string.IsNullOrWhiteSpace(item.Description))
+                    if (!string.IsNullOrWhiteSpace(foundName) && (string.IsNullOrWhiteSpace(item.Name) || item.Name == item.Id))
+                        AchDetailTitle.Text = item.Name = foundName;
+                    if (string.IsNullOrWhiteSpace(item.Description))
                     {
-                        AchDetailDescription.Text = "Описание в Steam Community не найдено (возможно, достижение скрытое). Посмотрите гайд или видео ниже.";
+                        if (!string.IsNullOrWhiteSpace(foundDesc)) item.Description = foundDesc;
+                        AchDetailDescription.Text = string.IsNullOrWhiteSpace(item.Description) ? "В Steam нет описания достижения." : item.Description;
                     }
+                }
+                var names = new[] { item.Name, english.Name }.Where(n => !string.IsNullOrWhiteSpace(n) && n != item.Id)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (names.Length == 0 && !string.IsNullOrWhiteSpace(item.Name) && !item.Name.Contains('_')) names = [item.Name];
+                if (names.Length == 0)
+                {
+                    SteamGuideStatus.Text = VideoGuideStatus.Text = "Не удалось определить название достижения.";
+                    return;
+                }
+                var target = new GuideTarget(appId, game, names);
+                await Task.WhenAll(ShowSteamAsync(target), ShowVideosAsync(target));
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                LogCrash(ex);
+                if (Current()) SteamGuideStatus.Text = VideoGuideStatus.Text = "Не удалось загрузить гайды. Повторите поиск.";
+            }
+
+            async Task ShowSteamAsync(GuideTarget target)
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(20));
+                try
+                {
+                    var hit = await Task.Run(() => _guides.Steam(target, limit.Token), limit.Token);
+                    if (!Current()) return;
+                    if (hit == null)
+                    {
+                        SteamGuideStatus.Text = "Не нашёл отдельного гайда или раздела по этой цели.";
+                        return;
+                    }
+                    SteamGuideStatus.Text = hit.Title;
+                    SteamGuideExcerpt.Text = (hit.Section.Length == 0 ? "" : "Раздел «" + hit.Section + "»\n") + hit.Excerpt;
+                    BtnAchGuideSteam.Tag = hit.Url;
+                    BtnAchGuideSteam.IsEnabled = true;
+                    BtnAchGuideSteam.Content = hit.Section.Length == 0 ? "Открыть гайд Steam" : "К разделу в Steam";
+                }
+                catch (Exception ex)
+                {
+                    if (!Current()) return;
+                    if (ex is not OperationCanceledException and not HttpRequestException) LogCrash(ex);
+                    SteamGuideStatus.Text = "Steam не ответил. Попробуйте ещё раз позже.";
                 }
             }
 
-            string searchName = !string.IsNullOrWhiteSpace(item.Name) ? item.Name : item.Id;
-            string ytQuery = $"{gameName} {searchName} achievement guide".Trim();
-            await PopulateYouTubeVideosAsync(ytQuery, videoSlots, ct);
+            async Task ShowVideosAsync(GuideTarget target)
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(18));
+                try
+                {
+                    var clips = await Task.Run(() => _guides.Videos(target, limit.Token), limit.Token);
+                    if (!Current()) return;
+                    var links = clips.Select(c => new AchievementVideoLink {
+                        Title = c.Title, Subtitle = string.IsNullOrWhiteSpace(c.Channel) ? "YouTube" : c.Channel,
+                        Url = "https://www.youtube.com/watch?v=" + c.Id
+                    }).ToList();
+                    VideoGuideStatus.Text = links.Count == 0 ? "Видео с названием этой игры и достижения не найдены." :
+                        $"Видео по достижению  ·  {links.Count} из 3";
+                    AchDetailVideosList.ItemsSource = links;
+                    await Task.WhenAll(clips.Select(async (clip, index) =>
+                    {
+                        try
+                        {
+                            var bytes = await _iconHttpClient.GetByteArrayAsync($"https://i.ytimg.com/vi/{clip.Id}/mqdefault.jpg", limit.Token);
+                            if (Current()) links[index].Thumbnail = DecodeBitmap(bytes);
+                        }
+                        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { }
+                    }));
+                }
+                catch (Exception ex)
+                {
+                    if (!Current()) return;
+                    if (ex is not OperationCanceledException and not HttpRequestException) LogCrash(ex);
+                    VideoGuideStatus.Text = "YouTube не ответил. Попробуйте ещё раз позже.";
+                }
+            }
         }
 
         private static async Task<(string? Name, string? Description)> FetchAchievementInfoFromSteamAsync(
@@ -4689,65 +4739,6 @@ private async Task OpenDiscussionsInsideAreaAsync()
             return (bestName, bestDesc);
         }
 
-        private async Task PopulateYouTubeVideosAsync(string query, List<AchievementVideoLink> slots, CancellationToken ct)
-        {
-            try
-            {
-                string searchUrl = $"https://www.youtube.com/results?search_query={WebUtility.UrlEncode(query)}";
-                string html = await _iconHttpClient.GetStringAsync(searchUrl, ct);
-
-                var found = new List<(string VideoId, string Title, string Channel)>();
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-
-                var blocks = html.Split("\"videoRenderer\":{", StringSplitOptions.RemoveEmptyEntries);
-                for (int b = 1; b < blocks.Length && found.Count < slots.Count; b++)
-                {
-                    string chunk = blocks[b];
-                    if (chunk.Length > 4000) chunk = chunk.Substring(0, 4000);
-
-                    var vidMatch = Regex.Match(chunk, @"""videoId"":""([a-zA-Z0-9_-]{11})""");
-                    if (!vidMatch.Success) continue;
-
-                    string vid = vidMatch.Groups[1].Value;
-                    if (!seen.Add(vid)) continue;
-
-                    string title = "Видео-гайд на YouTube";
-                    var titleMatch = Regex.Match(chunk, @"""title"":\{""runs"":\[\{""text"":""((?:\\.|[^""])+)""");
-                    if (titleMatch.Success)
-                        title = WebUtility.HtmlDecode(Regex.Unescape(titleMatch.Groups[1].Value));
-
-                    string channel = "YouTube";
-                    var chMatch = Regex.Match(chunk, @"""ownerText"":\{""runs"":\[\{""text"":""((?:\\.|[^""])+)""");
-                    if (chMatch.Success)
-                        channel = WebUtility.HtmlDecode(Regex.Unescape(chMatch.Groups[1].Value));
-
-                    found.Add((vid, title, channel));
-                }
-
-                for (int i = 0; i < Math.Min(found.Count, slots.Count); i++)
-                {
-                    if (ct.IsCancellationRequested) return;
-                    var (vid, title, channel) = found[i];
-                    var slot = slots[i];
-
-                    slot.Title = title;
-                    slot.Subtitle = channel;
-                    slot.Url = $"https://www.youtube.com/watch?v={vid}";
-
-                    try
-                    {
-                        byte[] thumbBytes = await _iconHttpClient.GetByteArrayAsync(
-                            $"https://i.ytimg.com/vi/{vid}/mqdefault.jpg", ct);
-                        var bmp = DecodeBitmap(thumbBytes);
-                        if (bmp != null && !ct.IsCancellationRequested)
-                            await Dispatcher.InvokeAsync(() => slot.Thumbnail = bmp);
-                    }
-                    catch { }
-                }
-            }
-            catch { }
-        }
-
         private void BtnCloseAchDetail_Click(object sender, RoutedEventArgs e)
         {
             _achDetailCts?.Cancel();
@@ -4769,15 +4760,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private void BtnAchGuideSteam_Click(object sender, RoutedEventArgs e)
         {
-            if (_selectedDetailAchievement == null) return;
-            string achName = _selectedDetailAchievement.Name ?? string.Empty;
-            string encodedName = WebUtility.UrlEncode(achName);
+            if (_selectedDetailAchievement == null || BtnAchGuideSteam.Tag is not string url) return;
+            OpenSteamOrWebUrl(_settings.OpenLinksInSteam ? $"steam://openurl/{url}" : url);
+        }
 
-            string webUrl = _currentGame != null
-                ? $"https://steamcommunity.com/app/{_currentGame.AppId}/guides/?searchText={encodedName}"
-                : $"https://steamcommunity.com/search/guides/?text={WebUtility.UrlEncode($"{SelectedGameTitle?.Text} {achName}")}";
-
-            OpenSteamOrWebUrl(_settings.OpenLinksInSteam ? $"steam://openurl/{webUrl}" : webUrl);
+        private void RetryGuides_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedDetailAchievement is { } item) OpenAchievementDetails(item);
         }
 
         private void BtnAchGuideGoogle_Click(object sender, RoutedEventArgs e)

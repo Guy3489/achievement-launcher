@@ -536,7 +536,6 @@ namespace AchievementLauncher
         private CancellationTokenSource? _connectCts;
         private CancellationTokenSource? _videoLoadCts;
         private ScrollViewer? _achievementsScrollViewer;
-        private DispatcherTimer? _sidebarTimer;
         private DispatcherTimer? _gameProcessMonitorTimer;
 
         private uint _monitoredGameAppId;
@@ -916,7 +915,7 @@ namespace AchievementLauncher
         private void StopReleaseVideoPlayback()
         {
             CloseSite();
-            if (_loadedVideoAppId == 0) _videoLoadCts?.Cancel();
+            if (_loadedVideoAppId == 0 && !_closing) _videoLoadCts?.Cancel();
             if (_onYouTube) _ = YouTubeCommandAsync("launcherPause");
             _ = RunVideoCommandAsync("window.launcherPause?.()");
         }
@@ -3074,53 +3073,41 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private void SetSidebarOpen(bool opening, bool animate)
         {
             if (SidebarPanel == null || SidebarColumn == null || MainContentGrid == null || BtnBackToGames == null) return;
-            _sidebarTimer?.Stop();
             _isSidebarOpen = opening;
             const double targetWidth = 305;
-            var contentTranslate = EnsureSidebarContentTranslate();
-            contentTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+            var slide = EnsureSidebarContentTranslate();
+            double from = SidebarPanel.Visibility == Visibility.Collapsed ? -targetWidth : slide.X;
+            slide.BeginAnimation(TranslateTransform.XProperty, null);
+            SidebarPanel.ClipToBounds = true;
 
-            if (!animate || _settings.ReducedMotion)
+            void SetLayout(bool expanded)
             {
-                SidebarPanel.ClipToBounds = true;
-                SidebarColumn.Width = new GridLength(opening ? targetWidth : 0, GridUnitType.Pixel);
-                SidebarPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
-                SidebarPanel.Opacity = opening ? 1.0 : 0.0;
-                MainContentGrid.Margin = opening ? new Thickness(14, 14, 14, 14) : new Thickness(52, 14, 14, 14);
-                BtnBackToGames.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
-                contentTranslate.X = 0;
+                SidebarColumn.Width = new GridLength(expanded ? targetWidth : 0);
+                SidebarPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+                MainContentGrid.Margin = expanded ? new Thickness(14) : new Thickness(52, 14, 14, 14);
+                BtnBackToGames.Visibility = expanded ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            if (!animate || _settings.ReducedMotion || !SystemParameters.ClientAreaAnimation)
+            {
+                slide.X = 0;
+                SetLayout(opening);
                 return;
             }
 
-            double startWidth = SidebarColumn.Width.IsAbsolute ? SidebarColumn.Width.Value : (SidebarPanel.Visibility == Visibility.Visible && SidebarPanel.ActualWidth > 0 ? SidebarPanel.ActualWidth : (opening ? 0 : targetWidth));
-            double endWidth = opening ? targetWidth : 0;
-            SidebarPanel.ClipToBounds = true; SidebarPanel.Visibility = Visibility.Visible;
-            SidebarPanel.BeginAnimation(MaxWidthProperty, null); SidebarPanel.MaxWidth = targetWidth;
-            if (opening) { MainContentGrid.Margin = new Thickness(14, 14, 14, 14); BtnBackToGames.Visibility = Visibility.Collapsed; }
-
-            int fps = NormalizeFps(_settings.EffectsFps);
-            TimeSpan duration = fps switch { <= 30 => TimeSpan.FromMilliseconds(130), <= 60 => TimeSpan.FromMilliseconds(190), _ => TimeSpan.FromMilliseconds(250) };
-            var stopwatch = Stopwatch.StartNew();
-            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
-
-            _sidebarTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(1000.0 / fps), DispatcherPriority.Render, (_, _) =>
+            // Resize the lists once. Translating the existing visual avoids re-wrapping every row on each frame.
+            if (opening) SetLayout(true);
+            slide.X = opening ? 0 : -targetWidth;
+            var move = new DoubleAnimation(from, slide.X, TimeSpan.FromMilliseconds(165))
             {
-                double t = Math.Min(1.0, stopwatch.Elapsed.TotalMilliseconds / duration.TotalMilliseconds);
-                double eased = ease.Ease(t);
-                SidebarColumn.Width = new GridLength(startWidth + (endWidth - startWidth) * eased, GridUnitType.Pixel);
-                contentTranslate.X = opening ? -targetWidth * (1.0 - eased) : -targetWidth * eased;
-                SidebarPanel.Opacity = opening ? eased : (1.0 - eased);
-                if (t >= 1.0)
-                {
-                    stopwatch.Stop(); _sidebarTimer?.Stop(); _sidebarTimer = null;
-                    SidebarPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
-                    SidebarColumn.Width = new GridLength(opening ? targetWidth : 0, GridUnitType.Pixel);
-                    MainContentGrid.Margin = opening ? new Thickness(14, 14, 14, 14) : new Thickness(52, 14, 14, 14);
-                    BtnBackToGames.Visibility = opening ? Visibility.Collapsed : Visibility.Visible;
-                    SidebarPanel.Opacity = 1.0; contentTranslate.X = 0;
-                }
-            }, Dispatcher);
-            _sidebarTimer.Start();
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            };
+            if (!opening) move.Completed += (_, _) =>
+            {
+                if (!_isSidebarOpen && !_closing) SetLayout(false);
+            };
+            slide.BeginAnimation(TranslateTransform.XProperty, move);
         }
 
         private static bool IsPlaceholderGameName(string? name, uint appId)
@@ -4687,7 +4674,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             BtnAchGuideSteam.Visibility = GoogleGuides ? Visibility.Collapsed : Visibility.Visible;
             if (GoogleGuides)
             {
-                if (string.IsNullOrWhiteSpace(item.Description))
+                if (AchDetailDescription != null && string.IsNullOrWhiteSpace(item.Description))
                     AchDetailDescription.Text = "Откройте Google, чтобы найти условия получения достижения.";
                 return;
             }
@@ -4947,7 +4934,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
             var shutdown = SteamSession.CloseAllAsync();
             Cleanup(SaveSettings);
             foreach (var timer in new[] { _presenceTimer, _hintTimer, _gameProcessMonitorTimer, _autoSaveTimer,
-                         _sidebarTimer, _toastTimer, _seasonTimer })
+                         _toastTimer, _seasonTimer })
                 if (timer != null) Cleanup(timer.Stop);
             _seasonStopwatch.Stop();
             foreach (var source in new[] { _startupCts, _routeVideoCts, _videoLoadCts, _connectCts, _achDetailCts,

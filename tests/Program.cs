@@ -162,8 +162,16 @@ if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRON
             w.SortLibrary.ActualWidth >= 36 && w.BtnFilterAll.ActualWidth >= 190, "single library header with sort icon");
         foreach (var (b, count) in new[] { (w.FilterInstalled,w.CountInstalled), (w.FilterDemos,w.CountDemos), (w.FilterOther,w.CountOther) })
         {
-            var end = count.TranslatePoint(new System.Windows.Point(count.ActualWidth,0),b);
-            Check(end.X > 10 && end.X <= b.ActualWidth && b.ActualHeight <= 36, "inline count " + b.Name);
+            string actual = count.Text;
+            foreach (var value in new[] { actual, "66", "99999" })
+            {
+                count.Text = value;
+                w.WindowViewport.Measure(new System.Windows.Size(1140, 680));
+                w.WindowViewport.Arrange(new System.Windows.Rect(0, 0, 1140, 680));
+                var end = count.TranslatePoint(new System.Windows.Point(count.ActualWidth,0),b);
+                Check(end.X > 10 && end.X <= b.ActualWidth + 0.5 && b.ActualHeight <= 36, "inline count " + b.Name + " " + value);
+            }
+            count.Text = actual;
         }
         Click(w.FilterInstalled);
         Check(w.GamesList.Items.Count == 2 && ((SteamGame)w.GamesList.Items[0]).AppId == 402, "installed and sorted");
@@ -551,7 +559,7 @@ static void CaptureDocs(MainWindow w)
     w.TrailerSourceBox.SelectedIndex = 0;
     w.SettingsList.ScrollToTop();
     Layout();
-    Crop("settings",(System.Windows.FrameworkElement)w.SettingsOverlay.Children[0],430);
+    Crop("settings",(System.Windows.FrameworkElement)w.SettingsOverlay.Children[0],409);
     w.SettingsOverlay.Visibility = System.Windows.Visibility.Collapsed;
     w.BindLibrary([new SteamGame { Name="Portal 2",AppId=620,IsInstalled=true },
         new SteamGame { Name="Content Warning",AppId=2881650,IsInstalled=true },
@@ -560,10 +568,25 @@ static void CaptureDocs(MainWindow w)
     w.FilterInstalled.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
     w.SortLibrary.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
     w.AllLibraryCount.Text="323"; w.CountInstalled.Text="66"; w.CountDemos.Text="11"; w.CountOther.Text="0";
-    Crop("library",w.SidebarPanel,334);
-    w.ShowHint(new AchievementItem { Id="pit",Name="Босс ямы",RarityPercent=24.6 }, "guide-demo");
+    Crop("library",w.SidebarPanel,294);
+    w.AllLibraryCount.Text="4"; w.CountInstalled.Text="4"; w.CountDemos.Text="0";
+    w.LibraryStatusText.Text="В библиотеке Steam · 4";
+    w.SelectedGameTitle.Text="Portal 2";
+    w.GameMetaText.Text="Valve  ·  2011";
+    w.GameDescriptionText.Text="Решайте пространственные головоломки с помощью порталов в лабораториях Aperture Science.";
+    w.LaunchRequiredOverlayText.Visibility=System.Windows.Visibility.Collapsed;
+    w.BtnLaunchManual.IsEnabled=w.BtnConnectGame.IsEnabled=true;
+    w.StatusText.Text="Предпросмотр достижений. Подключитесь к игре, чтобы загрузить прогресс.";
+    w.AchievementsList.ItemsSource = new AchievementItem[] {
+        new() { Id="portal",Name="Портальный мастер",Description="Пройдите испытание с двумя порталами." },
+        new() { Id="cube",Name="Верный спутник",Description="Найдите куб-компаньон." },
+        new() { Id="speed",Name="На скорости",Description="Завершите испытание за одну минуту." },
+        new() { Id="pit",Name="Босс ямы",Description="Загляните в яму в начале девятой главы." }
+    };
+    w.ShowHint(new AchievementItem { Id="pit",Name="Босс ямы",RarityPercent=24.6,Description="Загляните в яму в начале девятой главы." }, "guide-demo");
     w.NextPanel.BeginAnimation(System.Windows.UIElement.OpacityProperty, null);
     w.NextPanel.Opacity=1;
     Crop("hint",w.NextPanel,200);
+    Crop("overview",w.WindowViewport,680);
     w.HideHint();
 }

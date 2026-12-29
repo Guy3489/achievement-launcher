@@ -1,88 +1,30 @@
-name: Windows x64
+name: Public Steam metadata check
 on:
   push:
-    branches: [main, fix/library-1.1.6]
-  pull_request:
-    branches: [main]
-permissions:
-  contents: read
+    branches: [fix/cards-1.1.7]
+permissions: {}
 jobs:
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 10.0.x
-      - name: Fetch pinned HLS player for offline use
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Path artifacts/hls | Out-Null
-          npm pack hls.js@1.6.13 --ignore-scripts --silent --pack-destination artifacts/hls
-          if ($LASTEXITCODE) { throw 'HLS package unavailable' }
-          tar -xzf artifacts/hls/hls.js-1.6.13.tgz -C artifacts/hls package/dist/hls.min.js package/LICENSE
-          if ($LASTEXITCODE) { throw 'HLS extraction failed' }
-          "HlsDir=$PWD/artifacts/hls/package" >> $env:GITHUB_ENV
-      - run: dotnet build AchievementLauncher.slnx -c Release
-      - run: node tests/player.cjs
-      - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
-        env:
-          CHECK_GUIDES: ${{ github.ref == 'refs/heads/fix/library-1.1.6' && 'true' || 'false' }}
-      - name: Build installer and portable ZIP
-        run: ./AchievementLauncher/release.ps1
-      - name: Check release hashes, Authenticode and available Microsoft Defender
-        run: ./tests/ReleaseChecks.ps1
-      - name: Check Windows installation
-        run: ./tests/Windows.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-x64
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
-
-  release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.6 - Windows x64')
-    needs: build
+  store:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
+    timeout-minutes: 3
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-x64
-          path: dist
-      - name: Verify and publish v1.1.6
-        working-directory: dist
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check public store responses for a game and demo
         run: |
-          set -euo pipefail
-          sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.1.6 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.1.6 · Windows x64" --notes-file - \
-            AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.1.6-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Языки
-
-          В «Настройки → Оформление» можно сменить русский интерфейс на английский. Для описаний игр отдельно доступны десять языков. При выборе перевода сначала используется текст Steam, при его отсутствии публичное описание передаётся в MyMemory. По умолчанию перевод отключён.
-
-          ## Библиотека и производительность
-
-          Сортировка теперь внутри кнопки «Все». Нажмите значок справа, чтобы изменить порядок без сброса поиска. Под ней три вкладки со счётчиками в одну строку. Уменьшено количество перерисовок списков, анимации и фоновых обновлений библиотеки.
-
-          ## Гайды и трейлеры
-
-          В «Настройки → Steam» можно оставить Steam с видео, выбрать только Steam или поиск в Google. В режиме Google введите вопрос в поиск достижений и нажмите Enter. Запускать игру не нужно. Результаты откроются в браузере.
-
-          Добавлены RUTUBE, VK Видео и Dailymotion. Вкладка «Трейлер» позволяет сменить источник для текущей игры. Если YouTube не начинает воспроизведение, лаунчер повторяет попытку без звука. Правила площадки могут потребовать нажатия ▶.
-
-          Автообновление сохраняет настройки. Для перехода с прежней установки в Program Files Windows может запросить подтверждение.
-
-          Файлы без подписи издателя. Для проверки приложены контрольные суммы SHA-256.
-          NOTES
+          python - <<'PY'
+          import json, urllib.request as req, urllib.parse as parse
+          ids=[5408260,720830,620]
+          opts=dict(ids=[dict(appid=i) for i in ids],context=dict(language='russian',country_code='US'),data_request=dict(include_basic_info=True,include_assets=True,include_release=True))
+          for url in ['https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json='+parse.quote(json.dumps(opts)), 'https://store.steampowered.com/api/appdetails?appids=5408260&l=russian', 'https://store.steampowered.com/app/5408260/?l=english', 'https://store.steampowered.com/api/appdetails?appids=720830&l=russian']:
+              try:
+                  with req.urlopen(url,timeout=10) as res:
+                      print(res.status,res.url[:81])
+                      if '/app/' in url: continue
+                      loaded=json.load(res)
+                      if 'response' in loaded:
+                          for x in loaded['response']['store_items']:
+                              print({k:x.get(k) for k in ['success','id','name','appid','type','related_items','assets','basic_info','visible'] if k in x}.__str__()[:1800])
+                      else:
+                          for k,v in loaded.items():
+                              print(k,v['success'],[(key, str(val)[:140]) for key,val in v.get('data',{}).items() if key in ['name','fullgame','type','header_image','short_description','demos']])
+              except Exception as e: print(str(e)[:120])
+          PY

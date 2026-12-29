@@ -1,22 +1,21 @@
-name: Check translation of public UI labels
+name: Build offline language resources from public labels
 on:
   push:
     branches: [fix/languages-1.1.9]
-permissions: {}
+permissions:
+  contents: write
 jobs:
   labels:
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 35
     steps:
-      - name: Check public static strings with protected line breaks
+      - uses: actions/checkout@v4
+      - run: python translate-labels.py
+      - name: Save only the JSON catalogs on the translation branch
         run: |
-          python - <<'PY'
-          import urllib.parse,urllib.request,json
-          labels=['Game library','Achievements','Unlocked','Choose interface language','Start Steam','Game or AppID','Settings','My route','Uninstall launcher','Save to Steam','Unlock all','Demos','Game info','Guide','Other','Installed']
-          url = 'https://translate.googleapis.com/translate_a/single?' + urllib.parse.urlencode(dict(client='gtx',sl='en',tl='de',dt='t',q='\n'.join(labels)))
-          try:
-              with urllib.request.urlopen(url,timeout=10) as r:
-                  lines=''.join(i[0] for i in json.load(r)[0] if i[0]).splitlines()
-                  print(len(lines),str(lines)[:460])
-          except Exception as e: print(type(e).__name__,str(e)[:70])
-          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- 'AchievementLauncher/Languages/*.json'
+          git diff --cached --quiet && exit 0
+          git commit -m "Generate offline interface resources"
+          git push origin HEAD:refs/heads/fix/languages-1.1.9

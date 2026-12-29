@@ -40,30 +40,46 @@ internal static class GameDescriptions
         if (text.Length != 0) yield return text;
     }
 
-    internal static async Task<string?> Fetch(HttpClient http, uint id, string code, CancellationToken ct)
+    internal static async Task<string?> Fetch(HttpClient http, uint id, string code, CancellationToken ct,
+        string? existing = null)
     {
         if (id == 0 || StoreLocale(code) is not { } locale) return null;
         async Task<string> Store(string language)
         {
-            string url = $"https://store.steampowered.com/api/appdetails?appids={id}&l={language}&filters=basic";
-            using var doc = JsonDocument.Parse(await http.GetStringAsync(url, ct).ConfigureAwait(false));
-            return doc.RootElement.TryGetProperty(id.ToString(), out var node) &&
-                node.TryGetProperty("data", out var data) && data.TryGetProperty("short_description", out var field)
-                ? Clean(field.GetString()) : "";
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(4));
+                string url = $"https://store.steampowered.com/api/appdetails?appids={id}&l={language}&filters=basic";
+                using var doc = JsonDocument.Parse(await http.GetStringAsync(url, timeout.Token).ConfigureAwait(false));
+                if (doc.RootElement.TryGetProperty(id.ToString(), out var node) &&
+                    node.TryGetProperty("data", out var data) && data.TryGetProperty("short_description", out var field))
+                {
+                    string value = Clean(field.GetString());
+                    if (value.Length > 0) return value;
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException) { }
+            var batch = await SteamCatalog.Browse(http, [id], language, ct).ConfigureAwait(false);
+            return batch.TryGetValue(id, out var item) ? item.Description : "";
         }
 
+        static bool Cyrillic(string value) => Regex.IsMatch(value, @"\p{IsCyrillic}");
         string local = await Store(locale).ConfigureAwait(false);
-        if (code == "en") return local;
-        // The store often returns the English original even for a localized request.
-        string english;
-        try { english = await Store("english").ConfigureAwait(false); }
-        catch (Exception ex) when (local.Length > 0 && ex is HttpRequestException or JsonException) { return local; }
-        if (local.Length > 0 && !local.Equals(english, StringComparison.OrdinalIgnoreCase)) return local;
-        if (english.Length == 0 || english.Length > 2000) return null;
+        if (local.Length > 0 && ((code == "ru" && Cyrillic(local)) || (code == "en" && !Cyrillic(local))))
+            return local;
+        string english = code == "en" ? local : await Store("english").ConfigureAwait(false);
+        if (local.Length > 0 && !local.Equals(english, StringComparison.OrdinalIgnoreCase) &&
+            (code != "ru" || Cyrillic(local))) return local;
+        string source = english.Length > 0 ? english : local.Length > 0 ? local : Clean(existing);
+        if (source.Length == 0 || source.Length > 2000) return null;
+        string from = Cyrillic(source) ? "ru" : "en";
+        if (from == code) return source;
         var translated = new List<string>();
-        foreach (var part in Parts(english))
+        foreach (var part in Parts(source))
         {
-            string url = "https://api.mymemory.translated.net/get?langpair=en%7C" + code + "&q=" + Uri.EscapeDataString(part);
+            string url = "https://api.mymemory.translated.net/get?langpair=" + from + "%7C" + code + "&q=" + Uri.EscapeDataString(part);
             using var json = JsonDocument.Parse(await http.GetStringAsync(url, ct).ConfigureAwait(false));
             var root = json.RootElement;
             if (!root.TryGetProperty("responseStatus", out var status) || status.ToString() != "200" ||
@@ -72,7 +88,10 @@ internal static class GameDescriptions
             if (result.Length == 0 || result.StartsWith("MYMEMORY WARNING", StringComparison.OrdinalIgnoreCase)) return null;
             translated.Add(result);
         }
-        return string.Join(" ", translated);
+        string final = string.Join(" ", translated);
+        if (final.Equals(source, StringComparison.OrdinalIgnoreCase) ||
+            (code == "ru" && !Cyrillic(final))) return null;
+        return final;
     }
 }
 
@@ -82,6 +101,8 @@ public partial class MainWindow
     private readonly Dictionary<(uint Id,string Code),string> _translations = new();
     private (uint Id,string Code)? _translationKey;
     private bool _missingTranslation;
+    private string? _translationInput;
+    private SteamGame? _translationGame;
 
     private void InterfaceLanguage_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -114,40 +135,58 @@ public partial class MainWindow
     private void RefreshDescription(SteamGame game, bool loading)
     {
         string code = _settings.DescriptionLocale == "ui" ? _settings.Language : _settings.DescriptionLocale;
-        var key = (Id: game.AppId, Code: code);
-        bool changed = key != _translationKey;
+        var key = (Id: game.DescriptionAppId, Code: code);
+        bool changed = key != _translationKey || _translationGame != game || _translationInput != game.ShortDescription;
         if (changed)
         {
             _translationCts?.Cancel();
             _translationCts?.Dispose();
             _translationCts = null;
             _translationKey = key;
+            _translationGame = game;
+            _translationInput = game.ShortDescription;
             _missingTranslation = false;
         }
         bool cached = _translations.TryGetValue(key, out string? text);
         string original = !string.IsNullOrWhiteSpace(game.ShortDescription) ? game.ShortDescription :
             loading ? (UiLanguage.English ? "Loading description…" : "Загрузка описания…") :
             (UiLanguage.English ? "No description available." : "Описание недоступно.");
-        GameDescriptionText.Text = cached ? text! : original;
+        bool enabled = GameDescriptions.StoreLocale(code) != null;
+        bool pending = enabled && !cached && !_missingTranslation;
+        GameDescriptionText.Text = cached ? text! : pending
+            ? (UiLanguage.English ? "Translating… " : "Переводим… ") + (game.ShortDescription ?? "") : original;
         GameDescriptionText.ToolTip = cached && text != original
             ? text + "\n\n" + (UiLanguage.English ? "Original: " : "Оригинал: ") + original
-            : _missingTranslation ? (UiLanguage.English ? "Translation unavailable. " : "Перевод недоступен. ") + original : original;
-        if (!changed || cached || GameDescriptions.StoreLocale(code) == null) return;
+            : _missingTranslation ? (UiLanguage.English ? "Click to retry translation. " : "Нажмите, чтобы повторить перевод. ") + original : original;
+        GameDescriptionText.Cursor = _missingTranslation ? System.Windows.Input.Cursors.Hand : null;
+        if (!changed || cached || !enabled) return;
         _translationCts = new CancellationTokenSource();
         _ = TranslateDescriptionAsync(game, key, _translationCts.Token);
+    }
+
+    private void RetryTranslation(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (!_missingTranslation || _currentGame == null) return;
+        _translationKey = null;
+        RefreshDescription(_currentGame, false);
     }
 
     private async Task TranslateDescriptionAsync(SteamGame game, (uint Id,string Code) key, CancellationToken ct)
     {
         string? text = null;
-        try
+        for (int attempt = 0; attempt < 2; attempt++)
         {
-            await Task.Delay(350, ct);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromSeconds(15));
-            text = await GameDescriptions.Fetch(_iconHttpClient, key.Id, key.Code, timeout.Token);
+            try
+            {
+                await Task.Delay(attempt == 0 ? 250 : 1500, ct);
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(TimeSpan.FromSeconds(21));
+                text = await GameDescriptions.Fetch(_iconHttpClient, key.Id, key.Code, timeout.Token, game.ShortDescription);
+                if (!string.IsNullOrWhiteSpace(text)) break;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException) { }
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException) { }
         if (_closing || ct.IsCancellationRequested || game != _currentGame || key != _translationKey) return;
         _missingTranslation = string.IsNullOrWhiteSpace(text);
         if (!_missingTranslation)

@@ -1,7 +1,7 @@
 name: Windows x64
 on:
   push:
-    branches: [main, fix/library-1.1.6]
+    branches: [main, fix/cards-1.1.7]
   pull_request:
     branches: [main]
 permissions:
@@ -30,7 +30,7 @@ jobs:
       - run: node tests/player.cjs
       - run: dotnet run --project tests/Launcher.Tests.csproj -c Release
         env:
-          CHECK_GUIDES: ${{ github.ref == 'refs/heads/fix/library-1.1.6' && 'true' || 'false' }}
+          CHECK_CATALOG: ${{ github.ref == 'refs/heads/fix/cards-1.1.7' && 'true' || 'false' }}
       - name: Build installer and portable ZIP
         run: ./AchievementLauncher/release.ps1
       - name: Check release hashes, Authenticode and available Microsoft Defender
@@ -46,7 +46,7 @@ jobs:
           compression-level: 0
 
   release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.6 - Windows x64')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v1.1.7 - Windows x64')
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,32 +57,26 @@ jobs:
         with:
           name: windows-x64
           path: dist
-      - name: Verify and publish v1.1.6
+      - name: Verify and publish v1.1.7
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sha256sum --strict --check SHA256SUMS.txt
-          gh release create v1.1.6 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Achievement Launcher 1.1.6 · Windows x64" --notes-file - \
+          gh release create v1.1.7 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Achievement Launcher 1.1.7 · Windows x64" --notes-file - \
             AchievementLauncher-Download.exe AchievementLauncher-Setup-win-x64.exe \
-            AchievementLauncher-v1.1.6-win-x64.zip SHA256SUMS.txt <<'NOTES'
-          ## Языки
+            AchievementLauncher-v1.1.7-win-x64.zip SHA256SUMS.txt <<'NOTES'
+          ## Карточки игр и демоверсий
 
-          В «Настройки → Оформление» можно сменить русский интерфейс на английский. Для описаний игр отдельно доступны десять языков. При выборе перевода сначала используется текст Steam, при его отсутствии публичное описание передаётся в MyMemory. По умолчанию перевод отключён.
+          При открытии библиотеки лаунчер запрашивает сведения о неопознанных играх в Steam группами. Названия, порядок игр, вкладки и счётчики обновляются автоматически.
 
-          ## Библиотека и производительность
+          Если у приложения нет своей страницы, для распознавания используется публичный каталог SteamCMD.net. Ему передаётся только AppID. У демоверсий без своей страницы описание и обложка берутся у полной игры. Запуск и достижения сохраняют AppID демоверсии.
 
-          Сортировка теперь внутри кнопки «Все». Нажмите значок справа, чтобы изменить порядок без сброса поиска. Под ней три вкладки со счётчиками в одну строку. Уменьшено количество перерисовок списков, анимации и фоновых обновлений библиотеки.
+          ## Перевод описаний
 
-          ## Гайды и трейлеры
-
-          В «Настройки → Steam» можно оставить Steam с видео, выбрать только Steam или поиск в Google. В режиме Google введите вопрос в поиск достижений и нажмите Enter. Запускать игру не нужно. Результаты откроются в браузере.
-
-          Добавлены RUTUBE, VK Видео и Dailymotion. Вкладка «Трейлер» позволяет сменить источник для текущей игры. Если YouTube не начинает воспроизведение, лаунчер повторяет попытку без звука. Правила площадки могут потребовать нажатия ▶.
-
-          Автообновление сохраняет настройки. Для перехода с прежней установки в Program Files Windows может запросить подтверждение.
+          Исправлено обновление перевода, когда название или описание приходят с задержкой. Добавлен запасной запрос к каталогу Steam и повтор после временных ошибок. Язык описаний задаётся в «Настройки → Оформление».
 
           Файлы без подписи издателя. Для проверки приложены контрольные суммы SHA-256.
           NOTES

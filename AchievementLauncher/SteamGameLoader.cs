@@ -17,6 +17,9 @@ namespace AchievementLauncher
 {
     public class SteamGame : INotifyPropertyChanged
     {
+        internal uint ParentStoreId { get; set; }
+        internal uint DescriptionAppId => IsDemo && ParentStoreId != 0 ? ParentStoreId : AppId;
+        internal Task<CatalogEntry?>? CatalogLookup { get; set; }
         internal string? InstallFolder { get; set; }
         internal Dictionary<string, string>? StoreFacts { get; set; }
         private uint _appId;
@@ -133,6 +136,7 @@ namespace AchievementLauncher
         private sealed class CachedGameMetadata
         {
             public uint AppId { get; set; }
+            public uint ParentStoreId { get; set; }
             public string Name { get; set; } = string.Empty;
             public string? HeaderImageUrl { get; set; }
             public string? ShortDescription { get; set; }
@@ -319,11 +323,16 @@ namespace AchievementLauncher
                    !string.Equals(ownerSteamId, activeId, StringComparison.Ordinal);
         }
 
-        private static bool IsPlaceholderName(string? name)
+        internal static bool IsPlaceholderName(string? name)
         {
             if (string.IsNullOrWhiteSpace(name)) return true;
             string value = name.Trim();
-            return value.StartsWith("Игра (AppID", StringComparison.OrdinalIgnoreCase) ||
+            return value.Equals("Steam", StringComparison.OrdinalIgnoreCase) ||
+                   value.Contains("Welcome to Steam", StringComparison.OrdinalIgnoreCase) ||
+                   value.Contains("Steam Community", StringComparison.OrdinalIgnoreCase) ||
+                   value.Contains("Ошибка веб-страницы", StringComparison.OrdinalIgnoreCase) ||
+                   value.Equals("Site Error", StringComparison.OrdinalIgnoreCase) ||
+                   value.StartsWith("Игра (AppID", StringComparison.OrdinalIgnoreCase) ||
                    value.StartsWith("appid_", StringComparison.OrdinalIgnoreCase) ||
                    Regex.IsMatch(value, @"^AppID\s*\d+$", RegexOptions.IgnoreCase);
         }
@@ -355,13 +364,14 @@ namespace AchievementLauncher
             catch { return null; }
         }
 
-        private static void SaveCachedMetadata(SteamGame game)
+        internal static void SaveCachedMetadata(SteamGame game)
         {
             try
             {
                 var cached = new CachedGameMetadata
                 {
                     AppId = game.AppId,
+                    ParentStoreId = game.ParentStoreId,
                     Name = game.Name ?? string.Empty,
                     HeaderImageUrl = game.HeaderImageUrl,
                     ShortDescription = game.ShortDescription,
@@ -375,6 +385,35 @@ namespace AchievementLauncher
                 PrivacyStorageService.SaveProtectedJson(GetCachedMetaPath(game.AppId), cached);
             }
             catch { }
+        }
+
+        internal static async Task RecoverIdentityAsync(SteamGame game, CancellationToken ct)
+        {
+            // A click can overlap the startup scan. Share the request, but cancel each wait independently.
+            var pending = game.CatalogLookup ??= SteamCatalog.Lookup(_httpClient, game.AppId, CancellationToken.None);
+            try
+            {
+                var item = await pending.WaitAsync(ct);
+                ct.ThrowIfCancellationRequested();
+                if (item != null && (string.IsNullOrEmpty(game.StoreType) || IsPlaceholderName(game.Name) ||
+                    (game.IsDemo && game.ParentStoreId == 0 && string.IsNullOrWhiteSpace(game.ShortDescription))))
+                {
+                    SteamCatalog.Apply(game, item);
+                    SaveCachedMetadata(game);
+                }
+            }
+            finally
+            {
+                if (pending.IsCompleted && game.CatalogLookup == pending) game.CatalogLookup = null;
+            }
+        }
+
+        internal static void ReadDemoParent(SteamGame game, JsonElement data)
+        {
+            if (game.IsDemo && data.TryGetProperty("fullgame", out var full) && full.ValueKind == JsonValueKind.Object &&
+                full.TryGetProperty("appid", out var id) && uint.TryParse(id.ToString(), out uint parent) &&
+                parent != 0 && parent != game.AppId && string.IsNullOrWhiteSpace(SafeGetString(data, "short_description")))
+                game.ParentStoreId = parent;
         }
 
         private static void ApplyCachedMetadata(SteamGame game, CachedGameMetadata cached)
@@ -398,6 +437,7 @@ namespace AchievementLauncher
             if (cached.IsValidGame && cached.DetailsLoaded && validType && goodName)
             {
                 game.StoreType = cached.StoreType;
+                if (game.IsDemo && cached.AppId == game.AppId) game.ParentStoreId = cached.ParentStoreId;
                 game.DetailsLoaded = cached.DetailsLoaded;
             }
             else
@@ -687,6 +727,7 @@ namespace AchievementLauncher
                 using HttpResponseMessage response = await _httpClient.GetAsync(url, ct);
                 if (!response.IsSuccessStatusCode) return null;
                 string html = await response.Content.ReadAsStringAsync(ct);
+                if (storePage && response.RequestMessage?.RequestUri?.AbsolutePath.StartsWith("/app/") != true) return null;
                 return ExtractNameFromHtml(html, storePage);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -759,6 +800,7 @@ namespace AchievementLauncher
                 }
             }
 
+            ReadDemoParent(game, dataNode);
             string? fetchedName = SafeGetString(dataNode, "name");
             if (!string.IsNullOrWhiteSpace(fetchedName))
             {
@@ -874,6 +916,9 @@ namespace AchievementLauncher
                 }
             }
 
+            if (!storeApiAnswered && (IsPlaceholderName(game.Name) || string.IsNullOrEmpty(game.StoreType)))
+                await RecoverIdentityAsync(game, cancellationToken);
+
             // Если имя уже есть из appmanifest или старого кеша, не заменяем его заглушкой.
             // Но когда имени нет, пробуем независимые официальные страницы Steam.
             if (IsPlaceholderName(game.Name) || IsGarbageName(game.Name))
@@ -901,6 +946,10 @@ namespace AchievementLauncher
             }
         }
 
+        private static bool LooksLikeImage(byte[] bytes) => bytes.Length > 1024 &&
+            ((bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) ||
+             bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }));
+
         private static byte[]? TryLoadFromLocalSteamCache(uint appId)
         {
             if (string.IsNullOrEmpty(_steamPath)) return null;
@@ -923,7 +972,7 @@ namespace AchievementLauncher
                 try
                 {
                     byte[] bytes = File.ReadAllBytes(path);
-                    if (bytes.Length > 1024) return bytes;
+                    if (LooksLikeImage(bytes)) return bytes;
                 }
                 catch { }
             }
@@ -943,7 +992,7 @@ namespace AchievementLauncher
                 try
                 {
                     byte[] cachedBytes = await File.ReadAllBytesAsync(cachePath);
-                    if (cachedBytes.Length > 1024)
+                    if (LooksLikeImage(cachedBytes))
                         return cachedBytes;
                     File.Delete(cachePath);
                 }
@@ -967,7 +1016,7 @@ namespace AchievementLauncher
                     if (!response.IsSuccessStatusCode) continue;
 
                     byte[] bytes = await response.Content.ReadAsByteArrayAsync();
-                    if (bytes.Length <= 1024) continue;
+                    if (!LooksLikeImage(bytes)) continue;
 
                     try { await File.WriteAllBytesAsync(cachePath, bytes); } catch { }
                     return bytes;

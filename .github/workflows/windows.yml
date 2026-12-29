@@ -22,22 +22,15 @@ jobs:
                   print('Error',str(e)[:80])
                   return ''
           root='https://steamcommunity.com/'
-          ids=[]
-          for query in ['searchText=Schrodinger','browsesort=toprated&requiredtags%5B%5D=Achievements&l=english']:
-              page=get(root+'app/620/guides/?'+query)
-              results=re.findall(r'sharedfiles/filedetails/\?id=(\d+)',page)
-              print('Guide count',len(set(results)))
-              print('List classes',list(dict.fromkeys(re.findall(r'class="([^"]*(?:guide|workshop|Guide|Workshop)[^"]*)"',page)))[:20])
-              for match in re.findall(r'<a [^>]+sharedfiles/filedetails/\?id=\d+[^>]*>',page)[:1]: print('Link sample',match[:250])
-              ids.extend(list(dict.fromkeys(results))[:1])
-          for id in set(ids):
-              page=get(root+'sharedfiles/filedetails/?id='+id)
-              print('Guide classes',list(dict.fromkeys(re.findall(r'class="([^"]*(?:guide|workshop|Guide|Workshop|ection)[^"]*)"',page)))[:48])
-              for m in ['guideSubSection','subSectionTitle','subSectionDesc','workshopItemTitle','workshopItemDescription','apphub_HeaderTop','/app/620','/games/','guideTopDescription','id="Section','guideSection','data-appid']:
+          def sample(page,keys,n=145):
+              for m in keys:
                   j=page.find(m)
-                  if j>0: print('Structure',re.sub(r'\s+',' ',page[j-38:j+106]))
+                  if j>0: print('Structure',re.sub(r'\s+',' ',page[j-38:j+n]))
+          page=get(root+'sharedfiles/filedetails/?id=2953120535&l=english')
+          sample(page,['guideSubSection','subSectionTitle','subSectionDesc','workshopItemTitle','workshopItemDescription','apphub_HeaderTop','/app/620','/games/','guideTopDescription','id="Section','guideSection','data-appid','guideTopHeader'])
           page=get(root+'stats/620/achievements/?l=english')
-          j=page.find('achieveRow')
-          if j>0: print('Achievement row',re.sub(r'\s+',' ',page[j:j+500]))
-          page=get('https://www.youtube.com/results?search_query=Portal+2+Pit+Boss+achievement+guide')
-          print('Video renderers',page.count('"videoRenderer"'))
+          sample(page,['Pit Boss','achieveTxt','achieveRow','achievementsData','achievement_name','achieveIcon','achievePercent','achievementIcon','achievement_row','achievementName'],250)
+          page=get(root+'workshop/browse/?appid=620&section=guides&searchtext=Pit%20Boss&browsesort=textsearch&l=english')
+          sample(page,['workshopItemTitle','workshopItemCollection','sharedfiles/filedetails','Pit Boss','workshopItemDescription','data-appid="620"'],330)
+          page=get(root+'app/620/guides/?browsefilter=toprated&requiredtags%5B%5D=Achievements&l=english')
+          sample(page,['workshopItemTitle','workshopItemCollection ugc','guides_home_view_all_link','workshopItemDescription','data-appid="620"'],310)

@@ -15,7 +15,13 @@ internal static class GameDescriptions
     {
         "ru" => "russian", "en" => "english", "uk" => "ukrainian", "de" => "german",
         "fr" => "french", "es" => "spanish", "pl" => "polish", "pt" => "portuguese",
-        "it" => "italian", "tr" => "turkish", _ => null
+        "it" => "italian", "tr" => "turkish", "bg" => "bulgarian", "cs" => "czech",
+        "da" => "danish", "el" => "greek", "fi" => "finnish", "hu" => "hungarian",
+        "id" => "indonesian", "ja" => "japanese", "ko" => "koreana", "ms" => "malay",
+        "nl" => "dutch", "no" => "norwegian", "ro" => "romanian", "sv" => "swedish",
+        "th" => "thai", "vi" => "vietnamese", "zh-CN" => "schinese", "zh-TW" or "zh-HK" => "tchinese",
+        "pt-BR" => "brazilian", "pt-PT" => "portuguese", "es-419" => "latam", "ar" => "arabic",
+        _ => InterfaceLocales.Find(code) != null ? "english" : null
     };
 
     private static string Clean(string? text) =>
@@ -97,7 +103,7 @@ internal static class GameDescriptions
 
         static bool Cyrillic(string value) => Regex.IsMatch(value, @"\p{IsCyrillic}");
         var target = Store(locale);
-        var original = code is "en" or "ru" ? null : Store("english");
+        var original = code == "ru" || locale == "english" ? null : Store("english");
         string local = await target.ConfigureAwait(false);
         if (local.Length > 0 && ((code == "ru" && Cyrillic(local)) || (code == "en" && !Cyrillic(local))))
             return local;
@@ -112,7 +118,8 @@ internal static class GameDescriptions
         if (from == code) return source;
         async Task<string?> TranslatePart(string part)
         {
-            string url = "https://api.mymemory.translated.net/get?langpair=" + from + "%7C" + code + "&q=" + Uri.EscapeDataString(part);
+            string targetCode = code switch { "es-419" => "es", "pt-PT" => "pt", _ => code };
+            string url = "https://api.mymemory.translated.net/get?langpair=" + from + "%7C" + targetCode + "&q=" + Uri.EscapeDataString(part);
             using var json = JsonDocument.Parse(await http.GetStringAsync(url, ct).ConfigureAwait(false));
             var root = json.RootElement;
             if (!root.TryGetProperty("responseStatus", out var status) || status.ToString() != "200" ||
@@ -147,7 +154,7 @@ public partial class MainWindow
     {
         if (_isLoadingSettings || InterfaceLanguage.SelectedItem is not ComboBoxItem { Tag: string value }) return;
         _settings.Language = value;
-        UiLanguage.Apply(this, value == "en");
+        UiLanguage.Apply(this, value);
         SyncGuideSource();
         ApplyTheme();
         UpdateConnectionButtonsState();
@@ -194,15 +201,15 @@ public partial class MainWindow
         }
         bool cached = _translations.TryGetValue(key, out string? text);
         string original = !string.IsNullOrWhiteSpace(game.ShortDescription) ? game.ShortDescription :
-            loading ? (UiLanguage.English ? "Loading description…" : "Загрузка описания…") :
-            (UiLanguage.English ? "No description available." : "Описание недоступно.");
+            loading ? (UiLanguage.UseCatalog ? UiLanguage.Text("Loading description…") : "Загрузка описания…") :
+            (UiLanguage.UseCatalog ? UiLanguage.Text("No description available.") : "Описание недоступно.");
         bool enabled = GameDescriptions.StoreLocale(code) != null;
         bool pending = enabled && !cached && !_missingTranslation;
         GameDescriptionText.Text = cached ? text! : pending
-            ? (UiLanguage.English ? "Translating… " : "Переводим… ") + (game.ShortDescription ?? "") : original;
+            ? (UiLanguage.UseCatalog ? UiLanguage.Text("Translating… ") : "Переводим… ") + (game.ShortDescription ?? "") : original;
         GameDescriptionText.ToolTip = cached && text != original
-            ? text + "\n\n" + (UiLanguage.English ? "Original: " : "Оригинал: ") + original
-            : _missingTranslation ? (UiLanguage.English ? "Click to retry translation. " : "Нажмите, чтобы повторить перевод. ") + original : original;
+            ? text + "\n\n" + (UiLanguage.UseCatalog ? UiLanguage.Text("Original: ") : "Оригинал: ") + original
+            : _missingTranslation ? (UiLanguage.UseCatalog ? UiLanguage.Text("Click to retry translation. ") : "Нажмите, чтобы повторить перевод. ") + original : original;
         GameDescriptionText.Cursor = _missingTranslation ? System.Windows.Input.Cursors.Hand : null;
         if (!changed || cached || !enabled) return;
         _translationCts = new CancellationTokenSource();

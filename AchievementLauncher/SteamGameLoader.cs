@@ -92,8 +92,8 @@ namespace AchievementLauncher
         }
 
         public bool IsDemo => string.Equals(StoreType, "demo", StringComparison.OrdinalIgnoreCase);
-        public string LibraryStatusText => IsRunning ? (UiLanguage.English ? "●  Playing now" : "●  Сейчас в игре") : IsFromOtherAccount ? (UiLanguage.English ? "Shared library" : "Общая библиотека") :
-            IsDemo ? (UiLanguage.English ? "Demo" : "Демо-версия") : IsInstalled ? (UiLanguage.English ? "Installed" : "Установлена") : (UiLanguage.English ? "Not installed" : "Не установлена");
+        public string LibraryStatusText => IsRunning ? (UiLanguage.UseCatalog ? UiLanguage.Text("●  Playing now") : "●  Сейчас в игре") : IsFromOtherAccount ? (UiLanguage.UseCatalog ? UiLanguage.Text("Shared library") : "Общая библиотека") :
+            IsDemo ? (UiLanguage.UseCatalog ? UiLanguage.Text("Demo") : "Демо-версия") : IsInstalled ? (UiLanguage.UseCatalog ? UiLanguage.Text("Installed") : "Установлена") : (UiLanguage.UseCatalog ? UiLanguage.Text("Not installed") : "Не установлена");
         public bool IsValidGame { get => _isValidGame; set => SetField(ref _isValidGame, value); }
         public bool HasLicense { get => _hasLicense; set => SetField(ref _hasLicense, value); }
         public string LicenseReason { get => _licenseReason; set => SetField(ref _licenseReason, value ?? string.Empty); }

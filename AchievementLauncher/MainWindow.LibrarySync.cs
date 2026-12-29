@@ -21,7 +21,7 @@ public partial class MainWindow
     {
         if (BusyWithGame)
         {
-            ShowToast(UiLanguage.English ? "Save changes and disconnect from the game first." :
+            ShowToast(UiLanguage.UseCatalog ? UiLanguage.Text("Save changes and disconnect from the game first.") :
                 "Сохраните изменения и отключитесь от игры перед проверкой.");
             return;
         }
@@ -33,7 +33,7 @@ public partial class MainWindow
         try
         {
             using var started = Process.Start(new ProcessStartInfo("steam://open/games") { UseShellExecute = true });
-            SteamSyncNote.Text = UiLanguage.English ? "Sign in to Steam. The library will refresh automatically." :
+            SteamSyncNote.Text = UiLanguage.UseCatalog ? UiLanguage.Text("Sign in to Steam. The library will refresh automatically.") :
                 "Войдите в Steam. Список обновится автоматически.";
             _steamWatch.Tick -= CheckSteamLogin;
             _steamWatch.Tick += CheckSteamLogin;
@@ -42,7 +42,7 @@ public partial class MainWindow
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            SteamSyncNote.Text = UiLanguage.English ? "Open Steam manually, then refresh." :
+            SteamSyncNote.Text = UiLanguage.UseCatalog ? UiLanguage.Text("Open Steam manually, then refresh.") :
                 "Откройте Steam вручную и нажмите ↻.";
         }
     }
@@ -63,15 +63,15 @@ public partial class MainWindow
     private void SetSyncNote()
     {
         if (_scannedClient is not { } state) return;
-        bool en = UiLanguage.English;
+        
         OpenSteam.Visibility = state.Running ? Visibility.Collapsed : Visibility.Visible;
         SteamSyncNote.Text = !state.Running
-            ? (en ? "Steam is closed. Open it to check your library." : "Steam закрыт. Запустите его для сверки игр.")
+            ? (UiLanguage.UseCatalog ? UiLanguage.Text("Steam is closed. Open it to check your library.") : "Steam закрыт. Запустите его для сверки игр.")
             : state.Active == null
-                ? (en ? "Sign in to Steam. The list will refresh automatically." : "Войдите в Steam. Список обновится сам.")
+                ? (UiLanguage.UseCatalog ? UiLanguage.Text("Sign in to Steam. The list will refresh automatically.") : "Войдите в Steam. Список обновится сам.")
                 : _publicList ? ""
-                : SteamLibrary.OnlineEnabled ? (en ? "Steam Web API unavailable · local list" : "Steam Web API недоступен · локальный список")
-                : _indexedApps.Count == 0 ? (en ? "Check Steam library folders, then press ↻" : "Проверьте папки библиотеки в Steam и нажмите ↻.")
+                : SteamLibrary.OnlineEnabled ? (UiLanguage.UseCatalog ? UiLanguage.Text("Steam Web API unavailable · local list") : "Steam Web API недоступен · локальный список")
+                : _indexedApps.Count == 0 ? (UiLanguage.UseCatalog ? UiLanguage.Text("Check Steam library folders, then press ↻") : "Проверьте папки библиотеки в Steam и нажмите ↻.")
                 : "";
         SteamSyncNote.Visibility = SteamSyncNote.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -89,7 +89,7 @@ public partial class MainWindow
         StopReleaseVideoPlayback();
         ApplyBannerVisual(null);
         ClearAchievementsList();
-        SelectedGameTitle.Text = UiLanguage.English ? "Select a game" : "Выберите игру";
+        SelectedGameTitle.Text = UiLanguage.UseCatalog ? UiLanguage.Text("Select a game") : "Выберите игру";
         GameDescriptionText.Text = GameMetaText.Text = "";
         GameDescriptionText.ToolTip = null;
         GameFacts.ItemsSource = null;
@@ -106,7 +106,7 @@ public partial class MainWindow
         _gameTypeScanCts = new CancellationTokenSource();
         var ct = _gameTypeScanCts.Token;
         _catalogScanning = false;
-        LibraryStatusText.Text = UiLanguage.English ? "Checking Steam library…" : "Проверка библиотеки Steam…";
+        LibraryStatusText.Text = UiLanguage.UseCatalog ? UiLanguage.Text("Checking Steam library…") : "Проверка библиотеки Steam…";
         try
         {
             var state = await Task.Run(SteamLibrary.State, ct);
@@ -152,7 +152,7 @@ public partial class MainWindow
             SetSyncNote();
             if (state.Active != null && SteamLibrary.OnlineEnabled)
             {
-                SteamSyncNote.Text = UiLanguage.English ? "Checking the Steam profile…" : "Сверяем с профилем Steam…";
+                SteamSyncNote.Text = UiLanguage.UseCatalog ? UiLanguage.Text("Checking the Steam profile…") : "Сверяем с профилем Steam…";
                 SteamSyncNote.Visibility = Visibility.Visible;
             }
             var published = await online;
@@ -197,7 +197,7 @@ public partial class MainWindow
         {
             LogCrash(ex);
             if (_closing) return;
-            LibraryStatusText.Text = UiLanguage.English ? "Check Steam, then refresh ↻" : "Проверьте Steam и нажмите ↻";
+            LibraryStatusText.Text = UiLanguage.UseCatalog ? UiLanguage.Text("Check Steam, then refresh ↻") : "Проверьте Steam и нажмите ↻";
             _scannedClient = SteamLibrary.State();
             _publicList = false;
             SetSyncNote();

@@ -347,10 +347,11 @@ try
 
     Check(SteamGameLoader.MatchesSteamFolder(game, paths) && !SteamGameLoader.MatchesSteamFolder(root.FullName, paths),
         "library recovered installs must be inside Steam common");
+    var requiredLabels = UiLanguage.Read("de").Keys.ToHashSet(StringComparer.Ordinal);
     foreach (var language in InterfaceLocales.Available.Skip(2))
     {
         var labels = UiLanguage.Read(language.Code);
-        if (labels.Count < 400 || labels.Any(pair => string.IsNullOrWhiteSpace(pair.Value)))
+        if (labels.Count != 413 || !requiredLabels.SetEquals(labels.Keys) || labels.Any(pair => string.IsNullOrWhiteSpace(pair.Value)))
             throw new Exception("Incomplete language " + language.Code + " " + labels.Count);
         foreach (var (labelKey,labelValue) in labels)
         {

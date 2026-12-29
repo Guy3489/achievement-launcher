@@ -106,7 +106,7 @@ internal static class Removal
     {
         string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AchievementLauncher");
         if (!Directory.Exists(data) || Link(data)) return;
-        foreach (var name in new[] { "settings.dat", "settings.json", "crash.log", "routes.dat", "progress.dat",
+        foreach (var name in new[] { "settings.dat", "settings.json", "crash.log", "installer-launch.log", "routes.dat", "progress.dat",
                                     "webview-settings.json", "usage_stats.json" })
         {
             string path = Path.Combine(data, name);

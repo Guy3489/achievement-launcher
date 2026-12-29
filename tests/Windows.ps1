@@ -130,6 +130,7 @@ function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source, [sw
         $restarted = @(Get-Process -Name AchievementLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app })
         if ($restarted.Count -ne 1 -or !$restarted[0].WaitForInputIdle(15000)) { throw 'Automatic restart failed' }
         if (Test-Path $work) { throw 'Update temp directory still present' }
+        Start-Sleep -Seconds 3
         Write-Host "Auto-update OK ($Mode) - verification, in-place replacement, relaunch and cleanup"
     } finally {
         $event.Dispose()
@@ -146,10 +147,58 @@ function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source, [sw
         Remove-Item -LiteralPath $userFile -Force
     }
 }
+$dataRoot = Join-Path $env:LOCALAPPDATA 'AchievementLauncher'
+New-Item $dataRoot -ItemType Directory -Force | Out-Null
+$settings = Join-Path $dataRoot 'settings.dat'
+$oldSettings = Join-Path $dataRoot 'settings.json'
+function Test-PreservedSettings {
+    if ((Test-Path $oldSettings) -or !(Test-Path $settings)) { throw 'Legacy profile migration failed' }
+    $bytes = [System.Security.Cryptography.ProtectedData]::Unprotect([IO.File]::ReadAllBytes($settings),
+        [Text.Encoding]::UTF8.GetBytes('AchievementLauncher.DPAPI.v1'),[System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+    $saved = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+    if ($saved.EffectsFps -ne 30 -or $saved.ShowAppIds -ne $false -or $saved.AutomaticUpdates -ne $false -or $saved.TrailerSource -ne 'youtube') {
+        throw 'User preferences lost during upgrade'
+    }
+}
+# This is a disposable GitHub runner. The earlier WPF tests may have created a default profile.
+[IO.File]::WriteAllText($settings, 'unreadable test data')
 Test-LauncherWindow $portable
+if ([IO.File]::ReadAllText($settings) -ne 'unreadable test data') { throw 'Unreadable profile overwritten' }
+Remove-Item $settings
+[IO.File]::WriteAllText($oldSettings, '{"EffectsFps":30,"ShowAppIds":false,"AutomaticUpdates":false,"TrailerSource":"youtube"}')
+Test-LauncherWindow $portable
+Test-PreservedSettings
+Write-Host 'Profile migration and unreadable profile protection OK'
 Test-InPlaceUpdate $portable 'portable' $zip -ManualClose
 Copy-Item './AchievementLauncher/Player/YouTube.html' (Join-Path $portable 'Player/YouTube.html') -Force
+$orphan = "$dataRoot\updates\$([guid]::NewGuid().ToString('N'))"
+$staleDownload = "$env:TEMP\AL-$([guid]::NewGuid().ToString('N'))"
+$other = "$dataRoot\updates\personal"
+$recent = "$dataRoot\updates\$([guid]::NewGuid().ToString('N'))"
+$browser = "$dataRoot\webview2\EBWebView\Default"
+$outside = "$testRoot\Outside"
+foreach ($folder in $orphan,$staleDownload,$other,$recent,"$dataRoot\cache\details","$browser\Cache\Cache_Data",$outside) {
+    New-Item $folder -ItemType Directory -Force | Out-Null
+}
+New-Item -ItemType Junction -Path "$browser\GPUCache" -Target $outside | Out-Null
+$staleFiles = @("$orphan\update.zip.part","$orphan\error.txt","$staleDownload\AchievementLauncher-Setup-win-x64.exe",
+    "$dataRoot\installer-launch.log","$dataRoot\cache\details\details_385734.json","$browser\Cache\Cache_Data\old")
+foreach ($file in $staleFiles) {
+    [IO.File]::WriteAllText($file,'stale')
+    [IO.File]::SetLastWriteTimeUtc($file,[DateTime]::UtcNow.AddDays(-2))
+}
+$keepFiles = @("$other\update.zip","$recent\update.zip.part","$dataRoot\cache\details\my-notes.json","$outside\keep.txt","$browser\Preferences")
+foreach ($file in $keepFiles) { [IO.File]::WriteAllText($file,'keep') }
 Test-InPlaceUpdate $portable 'portable' $zip
+Test-PreservedSettings
+foreach ($file in $staleFiles + @($orphan,$staleDownload)) {
+    if (Test-Path -LiteralPath $file) { throw "Stale file left after upgrade: $file" }
+}
+foreach ($file in $keepFiles) {
+    if ([IO.File]::ReadAllText($file) -ne 'keep') { throw "Unrelated or active file changed: $file" }
+}
+[IO.Directory]::Delete("$browser\GPUCache")
+Write-Host 'Upgrade cleanup OK, preferences, junction targets, unrelated and fresh downloads preserved'
 # Disposable previous all-users registration. Never use an existing installation for this test.
 $legacy = Join-Path $env:ProgramFiles 'AchievementLauncher'
 $reg = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Achievement Launcher_is1'
@@ -202,6 +251,7 @@ Write-Host 'Per-user automatic install and verified legacy cleanup OK'
 Test-LauncherIcon (Join-Path $installed 'AchievementLauncher.exe')
 Test-LauncherWindow $installed
 Test-InPlaceUpdate $installed 'setup' $setup.Path
+Test-PreservedSettings
 Invoke-SetupCheck $setup ''
 $exe = Join-Path $installed 'AchievementLauncher.exe'
 foreach ($file in Get-ChildItem $portable -Recurse -File) {

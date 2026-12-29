@@ -184,8 +184,9 @@ public sealed class GitHubUpdateService
         try
         {
             string folder = Path.Combine(UpdateRoot, ticket);
-            if (!Directory.Exists(folder) || (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0) return;
-            foreach (string file in new[] { Helper, Installer, "update.zip", "error.txt" })
+            if (!UpgradeCleanup.Folder(Path.GetDirectoryName(UpdateRoot)!) ||
+                !UpgradeCleanup.Folder(UpdateRoot) || !UpgradeCleanup.Folder(folder)) return;
+            foreach (string file in new[] { Helper, Installer, Installer + ".part", "update.zip", "update.zip.part", "error.txt" })
                 File.Delete(Path.Combine(folder, file));
             Directory.Delete(folder, false);
         }

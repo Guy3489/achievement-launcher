@@ -2296,29 +2296,41 @@ private async Task OpenDiscussionsInsideAreaAsync()
             _toastTimer.Start();
         }
 
+        private bool _profileValid = true;
         private void LoadSettings()
         {
             _isLoadingSettings = true;
             try
             {
+                bool existing = File.Exists(ProtectedSettingsPath);
                 var loaded = PrivacyStorageService.LoadProtectedJson<AppSettings>(ProtectedSettingsPath);
-                if (loaded == null && File.Exists(LegacySettingsPath))
+                if (existing && loaded == null)
+                    throw new InvalidDataException("Профиль не читается.");
+                if (!existing && File.Exists(LegacySettingsPath))
                 {
-                    loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(LegacySettingsPath));
-                    if (loaded != null)
-                    {
-                        PrivacyStorageService.SaveProtectedJson(ProtectedSettingsPath, loaded);
-                        try { File.Delete(LegacySettingsPath); } catch { }
-                    }
+                    loaded = JsonSerializer.Deserialize<AppSettings>(File.ReadAllBytes(LegacySettingsPath),
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                        ?? throw new InvalidDataException("Пустые настройки.");
+                    _settings = loaded;
+                    PrivacyStorageService.SaveProtectedJson(ProtectedSettingsPath, loaded);
+                    var check = PrivacyStorageService.LoadProtectedJson<AppSettings>(ProtectedSettingsPath);
+                    if (check == null || JsonSerializer.Serialize(check) != JsonSerializer.Serialize(loaded))
+                        throw new InvalidDataException("Не удалось проверить сохранённые настройки.");
                 }
                 if (loaded != null)
                 {
                     _settings = loaded;
                     MigrateLegacyPinnedAchievements();
-                    _settings.PinnedAchievementsByApp ??= new Dictionary<uint, List<string>>();
+                    if (File.Exists(LegacySettingsPath) && UpgradeCleanup.Folder(AppDataDir) &&
+                        File.GetLastWriteTimeUtc(LegacySettingsPath) <= File.GetLastWriteTimeUtc(ProtectedSettingsPath))
+                    {
+                        try { File.Delete(LegacySettingsPath); }
+                        catch (IOException) { }
+                        catch (UnauthorizedAccessException) { }
+                    }
                 }
             }
-            catch { }
+            catch { _profileValid = false; }
 
             _settings.PinnedAchievementsByApp ??= new Dictionary<uint, List<string>>();
             _settings.EffectsFps = NormalizeFps(_settings.EffectsFps);
@@ -2332,6 +2344,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
 
         private void SaveSettings()
         {
+            if (!_profileValid || _isLoadingSettings) return;
             try { PrivacyStorageService.SaveProtectedJson(ProtectedSettingsPath, _settings); }
             catch { }
         }
@@ -2436,7 +2449,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         }
 
         private readonly CancellationTokenSource _startupCts = new();
-        private bool CanAutoUpdate() => !_removing && !_closing && _settings.AutomaticUpdates && _running == null &&
+        private bool CanAutoUpdate() => _profileValid && !_removing && !_closing && _settings.AutomaticUpdates && _running == null &&
             !_isConnectingSteam && !_disconnecting && _session == null && _steamLock.CurrentCount > 0 &&
             _autoSaveTimer?.IsEnabled != true && !_achievements.Any(a => a.HasLocalEdit) &&
             !RouteOverlay.IsVisible && !AchievementDetailOverlay.IsVisible && !SettingsOverlay.IsVisible;
@@ -2444,12 +2457,23 @@ private async Task OpenDiscussionsInsideAreaAsync()
         private async void StartupMaintenance(object? sender, EventArgs e)
         {
             ContentRendered -= StartupMaintenance;
+            if (!_profileValid)
+            {
+                UpdateStatusText.Text = "Не удалось прочитать или перенести настройки. Исходные файлы сохранены. Запись настроек и автообновление приостановлены.";
+                ShowToast(UpdateStatusText.Text, true);
+                return;
+            }
             if (!File.Exists(System.IO.Path.Combine(AppContext.BaseDirectory, GitHubUpdateService.Helper))) return;
             var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
-            if (args is ["--installed"] or ["--upgrade-machine"])
+            if (args is ["--installed"] or ["--upgrade-machine"] or ["--after-update", _, _])
             {
                 try
                 {
+                    using var self = Process.GetCurrentProcess();
+                    var started = self.StartTime.ToUniversalTime();
+                    await Task.Run(() => UpgradeCleanup.Run(AppDataDir, System.IO.Path.GetTempPath(),
+                        args.Length == 3 ? args[1] : null, started), _startupCts.Token);
+                    if (_closing) return;
                     var note = await LegacyInstall.MigrateAsync(args[0] == "--upgrade-machine", _startupCts.Token);
                     if (!_closing && note != null) { UpdateStatusText.Text = note; ShowToast(note); }
                 }

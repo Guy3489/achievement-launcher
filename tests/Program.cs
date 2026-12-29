@@ -29,6 +29,83 @@ if (args is ["--steam-session", var key, var fixtureApp] && Environment.GetEnvir
     return;
 }
 
+if (args is ["--check-intro"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
+{
+    int result = 1;
+    var display = new Thread(() =>
+    {
+        var app = new System.Windows.Application();
+        var w = new MainWindow();
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(35) };
+        var limit = Stopwatch.StartNew();
+        var visible = new Stopwatch();
+        byte[]? first = null;
+        bool full = false, fading = false, preview = false;
+
+        byte[] ReadFrame()
+        {
+            var frame = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                (int)w.ActualWidth, (int)w.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+            frame.Render(w.LaunchIntro);
+            var center = w.IntroLogo.TranslatePoint(new System.Windows.Point(77, 77), w.LaunchIntro);
+            var pixels = new byte[144 * 144 * 4];
+            frame.CopyPixels(new System.Windows.Int32Rect((int)center.X - 72, (int)center.Y - 72, 144, 144),
+                pixels, 144 * 4, 0);
+            return pixels;
+        }
+
+        timer.Tick += (_, _) =>
+        {
+            try
+            {
+                if (limit.Elapsed.TotalSeconds > 12) throw new Exception("Intro did not finish");
+                if (w.LaunchIntro.IsVisible)
+                {
+                    if (first == null)
+                    {
+                        Check(w.IntroLogo.IsVisible && w.IntroLogo.Source != null && w.IntroLogo.ActualWidth > 100, "AL visible");
+                        first = ReadFrame();
+                        visible.Start();
+                    }
+                    if (!full && w.IntroLogo.Opacity >= 0.99 && w.IntroCaption.Opacity >= 0.99)
+                    {
+                        var next = ReadFrame();
+                        int changed = first.Zip(next).Count(p => Math.Abs(p.First - p.Second) > 24);
+                        Check(changed > 1500 && next.Distinct().Count() > 40, "AL pixels changed " + changed);
+                        full = true;
+                    }
+                    if (full && w.LaunchIntro.Opacity < 0.98) fading = true;
+                    return;
+                }
+                Check(full && fading && visible.ElapsedMilliseconds >= 1250, "AL fade and dismissal " + visible.ElapsedMilliseconds + "ms");
+                if (!preview)
+                {
+                    preview = true;
+                    first = null;
+                    visible.Reset();
+                    full = fading = false;
+                    w.SettingsOverlay.Visibility = System.Windows.Visibility.Visible;
+                    w.ChkReducedMotion.IsChecked = true;
+                    w.PreviewIntro.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    return;
+                }
+                w.ChkReducedMotion.IsChecked = false;
+                result = 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex); }
+            timer.Stop();
+            w.Close();
+        };
+        w.ContentRendered += (_, _) => timer.Start();
+        app.Run(w);
+    });
+    display.SetApartmentState(ApartmentState.STA);
+    display.Start();
+    display.Join();
+    Environment.ExitCode = result;
+    return;
+}
+
 if (args is ["--settings"] && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
 {
     var display = new Thread(() =>
@@ -143,6 +220,11 @@ try
         if (Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted")
         {
             string exe = Path.Combine(AppContext.BaseDirectory, "Launcher.Tests.exe");
+            for (int launch = 1; launch <= 2; launch++)
+            {
+                using var intro = Process.Start(new ProcessStartInfo(exe, "--check-intro") { UseShellExecute = false })!;
+                Check(intro.WaitForExit(20000) && intro.ExitCode == 0, "AL animation and preview on launch " + launch);
+            }
             using var ui = Process.Start(new ProcessStartInfo(exe, "--settings") { UseShellExecute = false })!;
             Check(ui.WaitForExit(20000) && ui.ExitCode == 0, "settings window");
             await using (var normal = await SteamSession.StartAsync(101, default, exe))

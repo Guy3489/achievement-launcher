@@ -652,10 +652,10 @@ namespace AchievementLauncher
             UpdateSearchPlaceholderVisibility();
             UpdateEmptyAchievementsOverlay();
             LoadSettings();
-            if (_settings.StartLogo && !_settings.ReducedMotion && SystemParameters.ClientAreaAnimation)
+            if (_settings.StartLogo)
             {
-                LaunchIntro.Visibility = Visibility.Visible;
-                Loaded += PlayIntro;
+                PrepareIntro();
+                ContentRendered += FirstFrameReady;
             }
             if (_settings.SidebarCollapsed) SetSidebarOpen(false, animate: false);
             UpdateConnectionButtonsState();
@@ -667,22 +667,80 @@ namespace AchievementLauncher
             _ = Dispatcher.BeginInvoke(new Action(LoadGames), DispatcherPriority.Background);
         }
 
-        private void PlayIntro(object sender, RoutedEventArgs e)
+        private TimeSpan? _lastIntroFrame;
+        private double _introMs;
+        private bool _simpleIntro;
+
+        private void PrepareIntro()
         {
-            Loaded -= PlayIntro;
-            var entrance = new DoubleAnimation(0.68, 1, TimeSpan.FromMilliseconds(470))
-                { EasingFunction = new BackEase { Amplitude = 0.6, EasingMode = EasingMode.EaseOut } };
-            IntroScale.BeginAnimation(ScaleTransform.ScaleXProperty, entrance);
-            IntroScale.BeginAnimation(ScaleTransform.ScaleYProperty, entrance);
-            var pulse = new DoubleAnimation(0.88, 1.48, TimeSpan.FromMilliseconds(680))
-                { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } };
-            IntroPulse.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
-            IntroPulse.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
-            IntroRing.BeginAnimation(OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(680)));
-            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(250))
-                { BeginTime = TimeSpan.FromMilliseconds(540) };
-            fade.Completed += (_, _) => LaunchIntro.Visibility = Visibility.Collapsed;
-            LaunchIntro.BeginAnimation(OpacityProperty, fade);
+            _simpleIntro = _settings.ReducedMotion || !SystemParameters.ClientAreaAnimation;
+            _introMs = 0;
+            _lastIntroFrame = null;
+            DrawIntro(0);
+            LaunchIntro.Visibility = Visibility.Visible;
+        }
+
+        private void FirstFrameReady(object? sender, EventArgs e)
+        {
+            ContentRendered -= FirstFrameReady;
+            if (!_closing && LaunchIntro.Visibility == Visibility.Visible)
+                CompositionTarget.Rendering += AdvanceIntro;
+        }
+
+        private void AdvanceIntro(object? sender, EventArgs e)
+        {
+            if (WindowState == WindowState.Minimized || !IsVisible)
+            {
+                _lastIntroFrame = null;
+                return;
+            }
+            // Count presented frames. A slow startup or a stalled UI must not consume the whole animation.
+            var now = ((RenderingEventArgs)e).RenderingTime;
+            if (_lastIntroFrame is TimeSpan previous)
+                _introMs += Math.Clamp((now - previous).TotalMilliseconds, 0, 80);
+            _lastIntroFrame = now;
+            if (_introMs >= 1650) StopIntro();
+            else DrawIntro(_introMs);
+        }
+
+        private void DrawIntro(double ms)
+        {
+            static double Ease(double t)
+            {
+                t = Math.Clamp(t, 0, 1);
+                return t * t * (3 - 2 * t);
+            }
+            double entrance = Ease(ms / 520);
+            double pulse = Ease((ms - 280) / 800);
+            double caption = Ease((ms - 340) / 450);
+            IntroLogo.Opacity = 0.28 + 0.72 * entrance;
+            IntroScale.ScaleX = IntroScale.ScaleY = _simpleIntro ? 1 :
+                0.62 + 0.44 * entrance - 0.06 * Ease((ms - 520) / 260);
+            IntroRing.Opacity = _simpleIntro ? 0 : Ease((ms - 270) / 160) * (1 - pulse);
+            IntroPulse.ScaleX = IntroPulse.ScaleY = 1 + 0.58 * pulse;
+            IntroCaption.Opacity = caption;
+            IntroLine.ScaleX = _simpleIntro ? 1 : Ease((ms - 560) / 530);
+            LaunchIntro.Opacity = 1 - Ease((ms - 1300) / 350);
+        }
+
+        private void StopIntro()
+        {
+            ContentRendered -= FirstFrameReady;
+            CompositionTarget.Rendering -= AdvanceIntro;
+            LaunchIntro.Visibility = Visibility.Collapsed;
+        }
+
+        private void PreviewIntro_Click(object sender, RoutedEventArgs e)
+        {
+            StopIntro();
+            PrepareIntro();
+            CompositionTarget.Rendering += AdvanceIntro;
+        }
+
+        private void SkipIntro_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            StopIntro();
         }
 
         private readonly HashSet<ContextMenu> _hookedActionsMenus = new();
@@ -4741,6 +4799,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
         protected override void OnClosed(EventArgs e)
         {
             _closing = true;
+            StopIntro();
             // Last resort for a blocked native call during shutdown. Only exit this process.
             var exitGuard = new Thread(() =>
             {
@@ -4781,6 +4840,12 @@ private async Task OpenDiscussionsInsideAreaAsync()
     
         private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (LaunchIntro.Visibility == Visibility.Visible && e.Key == Key.Escape)
+            {
+                e.Handled = true;
+                StopIntro();
+                return;
+            }
             if (e.IsRepeat || Keyboard.FocusedElement is ComboBox { IsDropDownOpen: true } ||
                 Keyboard.FocusedElement is ComboBoxItem) return;
             if (e.Key == Key.Escape)

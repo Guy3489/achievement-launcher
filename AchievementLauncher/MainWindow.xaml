@@ -1259,16 +1259,18 @@
                                     <CheckBox x:Name="ChkReducedMotion" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Меньше движения" Checked="SettingChanged" Unchecked="SettingChanged"/>
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="Меньше движения" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Отключить заставку, движение панели и сезонные эффекты" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                        <TextBlock Text="Упростить заставку, отключить движение панели и сезонные эффекты" Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             <Border Background="{DynamicResource BgAchItem}" CornerRadius="10" Padding="14,12" Margin="0,0,0,8" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="1">
                                 <DockPanel>
                                     <CheckBox x:Name="ChkStartLogo" DockPanel.Dock="Right" Style="{StaticResource SteamToggleSwitch}" VerticalAlignment="Center" AutomationProperties.Name="Анимация логотипа AL" Checked="SettingChanged" Unchecked="SettingChanged"/>
+                                    <Button x:Name="PreviewIntro" DockPanel.Dock="Right" Content="Показать" Width="96" Height="32"
+                                            Margin="0,0,14,0" Style="{StaticResource BtnSecondaryAction}" Click="PreviewIntro_Click"/>
                                     <StackPanel Margin="0,0,12,0">
                                         <TextBlock Text="Анимация логотипа AL" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                                        <TextBlock Text="Короткая заставка при запуске. «Меньше движения» отключает её." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
+                                        <TextBlock Text="Показывать AL при каждом запуске лаунчера." Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0" TextWrapping="Wrap" FontSize="12"/>
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
@@ -1774,33 +1776,47 @@
 			</StackPanel>
 		</Border>
         <Grid x:Name="LaunchIntro" Grid.ColumnSpan="2" Panel.ZIndex="110" Visibility="Collapsed"
-              Background="{DynamicResource BgMain}" IsHitTestVisible="False">
-            <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Width="240" Height="218">
-                <Ellipse Width="150" Height="150" Margin="0,0,0,36" Opacity="0.35">
-                    <Ellipse.Fill>
-                        <RadialGradientBrush>
-                            <GradientStop Color="#349EFF" Offset="0"/>
-                            <GradientStop Color="#00349EFF" Offset="1"/>
-                        </RadialGradientBrush>
-                    </Ellipse.Fill>
-                </Ellipse>
-                <Border x:Name="IntroRing" Width="112" Height="112" CornerRadius="26" Margin="0,0,0,36"
-                        BorderThickness="1.5" RenderTransformOrigin="0.5,0.5">
-                    <Border.BorderBrush>
-                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                            <GradientStop Color="#63FFD2" Offset="0"/>
-                            <GradientStop Color="#339EFF" Offset="0.55"/>
-                            <GradientStop Color="#9E86FF" Offset="1"/>
-                        </LinearGradientBrush>
-                    </Border.BorderBrush>
-                    <Border.RenderTransform><ScaleTransform x:Name="IntroPulse"/></Border.RenderTransform>
-                </Border>
-                <Image Width="112" Height="112" Margin="0,0,0,36" RenderOptions.BitmapScalingMode="HighQuality"
-                       Source="/AchievementLauncher;component/Assets/AchievementLauncher.ico" RenderTransformOrigin="0.5,0.5">
-                    <Image.RenderTransform><ScaleTransform x:Name="IntroScale"/></Image.RenderTransform>
-                </Image>
-                <TextBlock Text="Achievement Launcher" VerticalAlignment="Bottom" Margin="0,0,0,19" HorizontalAlignment="Center"
-                           FontSize="17" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+              Background="{DynamicResource BgMain}" MouseLeftButtonDown="SkipIntro_Click">
+            <Grid Width="370" Height="344" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid Margin="0,0,0,72">
+                    <Ellipse Width="270" Height="270" Opacity="0.32">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop Color="#349EFF" Offset="0"/>
+                                <GradientStop Color="#00349EFF" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Border x:Name="IntroRing" Width="154" Height="154" CornerRadius="36"
+                            BorderThickness="2" RenderTransformOrigin="0.5,0.5" Opacity="0">
+                        <Border.BorderBrush>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#63FFD2" Offset="0"/>
+                                <GradientStop Color="#339EFF" Offset="0.55"/>
+                                <GradientStop Color="#9E86FF" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.BorderBrush>
+                        <Border.RenderTransform><ScaleTransform x:Name="IntroPulse"/></Border.RenderTransform>
+                    </Border>
+                    <Image x:Name="IntroLogo" Width="154" Height="154" RenderOptions.BitmapScalingMode="HighQuality"
+                           Source="/AchievementLauncher;component/Assets/AchievementLauncher.ico" RenderTransformOrigin="0.5,0.5">
+                        <Image.RenderTransform><ScaleTransform x:Name="IntroScale"/></Image.RenderTransform>
+                    </Image>
+                </Grid>
+                <StackPanel x:Name="IntroCaption" VerticalAlignment="Bottom" Margin="0,0,0,28">
+                    <TextBlock Text="Achievement Launcher" HorizontalAlignment="Center"
+                               FontSize="23" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
+                    <Border Width="76" Height="3" Margin="0,16,0,0" CornerRadius="1.5" RenderTransformOrigin="0.5,0.5">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                <GradientStop Color="#36DFBA" Offset="0"/>
+                                <GradientStop Color="#3D9DFF" Offset="0.6"/>
+                                <GradientStop Color="#A591FA" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Border.Background>
+                        <Border.RenderTransform><ScaleTransform x:Name="IntroLine"/></Border.RenderTransform>
+                    </Border>
+                </StackPanel>
             </Grid>
         </Grid>
 	</Grid>

@@ -1,6 +1,6 @@
 # Achievement Launcher
 
-**Версия 1.1.2 · Windows x64**  
+**Версия 1.1.3 · Windows x64**  
 Локальная библиотека Steam, достижения, редкость, закреплённые цели и официальные трейлеры в одном окне. Автор — **Guy3489**.
 
 [Скачать загрузчик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) · [Прямой установщик](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) · [Все релизы](https://github.com/Guy3489/achievement-launcher/releases)
@@ -13,7 +13,7 @@
 | --- | --- |
 | [AchievementLauncher-Download.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Download.exe) | Небольшой загрузчик. Покажет версию и размер. Нажмите **Скачать**, дождитесь проверки SHA-256 и выберите **Установить**. Нужен .NET Framework 4.8. |
 | [AchievementLauncher-Setup-win-x64.exe](https://github.com/Guy3489/achievement-launcher/releases/latest/download/AchievementLauncher-Setup-win-x64.exe) | Полный установщик с ярлыками и удалением через настройки Windows. Подходит для обновления поверх старой установки. |
-| [AchievementLauncher-v1.1.2-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.1.2/AchievementLauncher-v1.1.2-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
+| [AchievementLauncher-v1.1.3-win-x64.zip](https://github.com/Guy3489/achievement-launcher/releases/download/v1.1.3/AchievementLauncher-v1.1.3-win-x64.zip) | Распакуйте **весь** архив в отдельную папку и запустите `AchievementLauncher.exe`. Оставьте библиотеки рядом с программой. |
 
 В установщик и ZIP уже включена среда .NET 10. Устанавливать SDK для запуска не нужно. Для встроенного видео и обсуждений нужен Microsoft Edge WebView2 Runtime. Для работы со статистикой запустите Steam и войдите в свой аккаунт.
 
@@ -26,6 +26,10 @@
 - Установленная версия обновляется в своей папке без прохождения мастера. Для записи в Program Files Windows может запросить разрешение.
 - Переносная версия получает ZIP. Нужны права на запись в папку лаунчера и свободное место для распаковки. При ошибке замены программа пытается восстановить прежние файлы. Посторонние файлы не удаляются.
 - Для автоматического обновления нужен .NET Framework 4.8. Перед перезапуском дождитесь сохранения правок Steam. Настройки и маршруты остаются в профиле Windows.
+
+## Заставка при запуске в 1.1.3
+
+Логотип AL появляется после первого кадра окна. Чтобы пропустить заставку, щёлкните по ней или нажмите Esc. В **Настройки → Оформление → Анимация логотипа AL** можно отключить заставку или нажать **Показать** для предпросмотра. При уменьшении движения в Windows или лаунчере остаётся плавное появление без масштабирования.
 
 ## Исправления 1.1.1
 

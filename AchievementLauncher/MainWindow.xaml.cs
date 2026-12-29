@@ -2457,12 +2457,13 @@ private async Task OpenDiscussionsInsideAreaAsync()
                     _autoSaveTimer?.IsEnabled == true || (IsSteamConnectedToCurrentGame() && _achievements.Any(a => a.HasLocalEdit)))
                     throw new InvalidOperationException("Дождитесь сохранения изменений Steam и повторите обновление.");
                 _preparingUpdate = true;
-                BtnUpdateLater.IsEnabled = BtnCheckUpdates.IsEnabled = false;
+                if (BtnUpdateLater != null) BtnUpdateLater.IsEnabled = false;
+                if (BtnCheckUpdates != null) BtnCheckUpdates.IsEnabled = false;
                 UpdateProgressBar.Value = 100;
                 UpdateProgressPercentText.Text = "100%";
                 UpdateProgressLabel.Text = "Проверка файлов…";
-                UpdateModalSubtitle.Text = "Подготовка к автоматическому перезапуску…";
-                await GitHubUpdateService.StartUpdateAsync(package, pending);
+                if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = "Подготовка к автоматическому перезапуску…";
+                await GitHubUpdateService.StartUpdateAsync(package, pending, ct);
                 handedOff = true;
                 _preparingUpdate = false;
                 Application.Current.Shutdown();
@@ -2482,7 +2483,7 @@ private async Task OpenDiscussionsInsideAreaAsync()
                 LogCrash(ex);
                 UpdateStatusText.Text = "Не удалось обновить приложение";
                 ResetUpdateModalState();
-                UpdateModalSubtitle.Text = ex.Message;
+                if (UpdateModalSubtitle != null) UpdateModalSubtitle.Text = ex.Message;
                 ShowToast($"Ошибка обновления: {ex.Message}", isError: true);
             }
             finally
@@ -4736,12 +4737,6 @@ private async Task OpenDiscussionsInsideAreaAsync()
         }
 
         private bool _preparingUpdate;
-
-        protected override void OnClosing(CancelEventArgs e)
-        {
-            base.OnClosing(e);
-            if (_preparingUpdate) e.Cancel = true;
-        }
 
         protected override void OnClosed(EventArgs e)
         {

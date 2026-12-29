@@ -82,7 +82,7 @@ try {
     $worker.Dispose()
 }
 Write-Host 'Steam worker entry point OK'
-function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source) {
+function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source, [switch]$ManualClose) {
     $app = Join-Path $Folder 'AchievementLauncher.exe'
     $marker = Join-Path $Folder 'Player/YouTube.html'
     $expected = (Get-FileHash -LiteralPath $marker).Hash
@@ -99,6 +99,7 @@ function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source) {
     Copy-Item -LiteralPath $Source -Destination (Join-Path $work $filename)
     $hash = (Get-FileHash -LiteralPath $Source).Hash
     $event = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,"Local\AL-Update-$ticket")
+    $proceed = [Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,"Local\AL-Apply-$ticket")
     $helper = $null
     try {
         if (!$old.WaitForInputIdle(15000)) { throw 'Launcher failed to start before update' }
@@ -113,7 +114,15 @@ function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source) {
         if ($old.HasExited -or (Get-FileHash -LiteralPath $marker).Hash -eq $expected) { throw 'Files changed before launcher exit' }
         for ($i = 0; $i -lt 50 -and !$old.MainWindowHandle.ToInt64(); $i++) { Start-Sleep -Milliseconds 150; $old.Refresh() }
         $old.Refresh()
+        if (!$ManualClose) { $null = $proceed.Set() }
         if (!$old.CloseMainWindow() -or !$old.WaitForExit(16000)) { throw 'Original launcher did not exit' }
+        if ($ManualClose) {
+            if (!$helper.WaitForExit(15000) -or $helper.ExitCode -ne 3) { throw 'Unexpected replacement after manual exit' }
+            if ((Get-FileHash -LiteralPath $marker).Hash -eq $expected) { throw 'Files changed on manual exit' }
+            if (Get-Process -Name AchievementLauncher -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $app }) { throw 'Relaunched on manual exit' }
+            Write-Host 'Manual exit during update preparation OK'
+            return
+        }
         if (!$helper.WaitForExit(90000) -or $helper.ExitCode -ne 0) { throw 'Automatic update failed' }
         if ((Get-FileHash -LiteralPath $marker).Hash -ne $expected) { throw 'Files were not replaced' }
         if ((Get-Content -LiteralPath $userFile -Raw).Trim() -ne 'preserve') { throw 'User file changed' }
@@ -124,6 +133,7 @@ function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source) {
         Write-Host "Auto-update OK ($Mode) - verification, in-place replacement, relaunch and cleanup"
     } finally {
         $event.Dispose()
+        $proceed.Dispose()
         foreach ($p in @($old, $helper)) {
             if ($null -ne $p) {
                 if (!$p.HasExited) { $p.Kill(); $p.WaitForExit() }
@@ -137,6 +147,8 @@ function Test-InPlaceUpdate([string]$Folder, [string]$Mode, [string]$Source) {
     }
 }
 Test-LauncherWindow $portable
+Test-InPlaceUpdate $portable 'portable' $zip -ManualClose
+Copy-Item './AchievementLauncher/Player/YouTube.html' (Join-Path $portable 'Player/YouTube.html') -Force
 Test-InPlaceUpdate $portable 'portable' $zip
 Invoke-SetupCheck $setup "/DIR=`"$installed`""
 Test-LauncherIcon (Join-Path $installed 'AchievementLauncher.exe')

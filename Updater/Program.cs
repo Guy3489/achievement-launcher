@@ -30,6 +30,7 @@ internal static class Program
         try
         {
             using var ready = EventWaitHandle.OpenExisting(@"Local\AL-Update-" + ticket);
+            using var proceed = EventWaitHandle.OpenExisting(@"Local\AL-Apply-" + ticket);
             using var parent = Process.GetProcessById(pid);
             exe = parent.MainModule.FileName;
             root = Path.GetDirectoryName(exe);
@@ -46,6 +47,13 @@ internal static class Program
             using var files = portable ? new PortableFiles(root, input) : null;
             ready.Set();
             if (!parent.WaitForExit(45000)) throw new TimeoutException("Закройте лаунчер и повторите обновление.");
+            // The user may close the window during preparation. Do not relaunch in that case.
+            if (!proceed.WaitOne(0))
+            {
+                input.Dispose();
+                try { File.Delete(package); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                return 3;
+            }
             closed = true;
             if (portable) files.Apply();
             else

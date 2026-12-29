@@ -140,7 +140,7 @@ public sealed class GitHubUpdateService
         }
     }
 
-    public static async Task StartUpdateAsync(string package, UpdateCheckResult release)
+    public static async Task StartUpdateAsync(string package, UpdateCheckResult release, CancellationToken ct)
     {
         var dir = new DirectoryInfo(Path.GetDirectoryName(package)!);
         string ticket = dir.Name;
@@ -151,6 +151,7 @@ public sealed class GitHubUpdateService
         string copy = Path.Combine(dir.FullName, Helper);
         File.Copy(Path.Combine(AppContext.BaseDirectory, Helper), copy, false);
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\AL-Update-" + ticket);
+        using var proceed = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\AL-Apply-" + ticket);
         var start = new ProcessStartInfo(copy) { UseShellExecute = false, WorkingDirectory = dir.FullName };
         start.ArgumentList.Add(Environment.ProcessId.ToString());
         start.ArgumentList.Add(release.Portable ? "portable" : "setup");
@@ -170,8 +171,11 @@ public sealed class GitHubUpdateService
                 await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
                 throw new TimeoutException("Подготовка обновления заняла слишком много времени. Повторите попытку.");
             }
-            await Task.Delay(100);
+            await Task.Delay(100, ct);
         }
+        // Only approve replacement on the UI thread, immediately before intentional restart.
+        ct.ThrowIfCancellationRequested();
+        proceed.Set();
     }
 
     internal static void CleanPackage(string ticket)

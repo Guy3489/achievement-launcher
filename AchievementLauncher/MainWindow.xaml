@@ -732,6 +732,11 @@
                              AutomationProperties.Name="Поиск игр" TextChanged="SearchBox_TextChanged"/>
                     <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Margin="11,0,0,0" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" IsHitTestVisible="False"/>
                     <TextBlock x:Name="SearchPlaceholderText" Text="Игра или AppID" Margin="32,0,26,0" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="13" Foreground="{DynamicResource TextSecondary}"/>
+                    <Border Background="{DynamicResource BgPanel}" CornerRadius="4" Padding="5,2" Margin="0,0,8,0"
+                            VerticalAlignment="Center" HorizontalAlignment="Right" IsHitTestVisible="False"
+                            Visibility="{Binding Visibility, ElementName=SearchPlaceholderText}">
+                        <TextBlock Text="Ctrl F" FontSize="10.5" Foreground="{DynamicResource TextSecondary}"/>
+                    </Border>
                     <Button x:Name="ClearGames" Content="×" Style="{StaticResource CloseIconButton}" Visibility="Collapsed"
                             HorizontalAlignment="Right" ToolTip="Очистить поиск" Click="ClearGames_Click"/>
                 </Grid>
@@ -828,12 +833,19 @@
                     </Grid>
                 </StackPanel>
                 <StackPanel DockPanel.Dock="Bottom" Margin="2,6,6,0">
+                    <Border Background="{DynamicResource BorderSubtle}" Height="1" Margin="0,0,0,9"/>
                     <Button x:Name="ActiveGameButton" Visibility="Collapsed" Style="{StaticResource ConnectAction}" Margin="0,0,0,6" Click="ActiveGame_Click" ToolTip="Перейти к запущенной игре"><TextBlock x:Name="ActiveGameLabel" MaxWidth="215" TextTrimming="CharacterEllipsis"/></Button>
                     <TextBlock x:Name="LibraryStatusText" Text="Поиск игр Steam…" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
                                TextWrapping="Wrap" Margin="0,0,0,9"/>
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <Button x:Name="RouteButton" Content="Мой маршрут" Click="OpenRoute_Click" Style="{StaticResource ConnectAction}" Padding="4,0" Margin="0,0,3,0" ToolTip="Цели для Steam и других игр"/>
+                        <Button x:Name="RouteButton" Click="OpenRoute_Click" Style="{StaticResource BtnSecondaryAction}" Padding="4,0" Margin="0,0,3,0" ToolTip="Цели для Steam и других игр">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M1 4 L3 6 L6 2 M8 4 H14 M1 11 L3 13 L6 9 M8 11 H14" Stroke="{DynamicResource TextDescription}"
+                                      StrokeThickness="1.5" StrokeLineJoin="Round" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Мой маршрут"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="BtnSettings" Grid.Column="1" Click="BtnSettings_Click" Style="{StaticResource BtnSecondaryAction}" Padding="4,0" Margin="3,0,0,0" ToolTip="Настройки (Ctrl+,)">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE713;" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -852,6 +864,7 @@
 							 Cursor="Hand"
                              ItemContainerStyle="{StaticResource SafeListBoxItemStyle}"
                              Tag="{Binding ShowAppIds, FallbackValue=True}"
+                             VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="0.5,0.5"
                              Background="Transparent" BorderThickness="0" Padding="0,0,0,4"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              SelectionChanged="GamesList_SelectionChanged">
@@ -874,23 +887,7 @@
                             </DataTemplate>
 							<DataTemplate DataType="{x:Type local:SteamGame}">
 								<DockPanel LastChildFill="True">
-									<Border DockPanel.Dock="Right"
-                                            Background="#332611" BorderBrush="#D99B26" BorderThickness="1"
-                                            CornerRadius="5" Padding="6,2" Margin="8,0,0,0"
-                                            VerticalAlignment="Center">
-										<Border.Style>
-											<Style TargetType="Border">
-												<Setter Property="Visibility" Value="Collapsed"/>
-												<Style.Triggers>
-													<DataTrigger Binding="{Binding IsFromOtherAccount}" Value="True">
-														<Setter Property="Visibility" Value="Visible"/>
-													</DataTrigger>
-												</Style.Triggers>
-											</Style>
-										</Border.Style>
-                                <TextBlock Text="ОБЩАЯ" FontSize="9" FontWeight="Bold" Foreground="#FFD166" ToolTip="Библиотека другого аккаунта"/>
-									</Border>
-                                <Button DockPanel.Dock="Left" Background="{DynamicResource BgSelected}" Width="36" Height="36" Margin="0,0,9,0"
+									<Button DockPanel.Dock="Left" Background="{DynamicResource BgSelected}" Width="36" Height="36" Margin="0,0,9,0"
                                         ToolTip="Характеристики и обсуждения" Cursor="Hand" Click="GameInfo_Click" AutomationProperties.Name="{Binding Name}">
                                     <Button.Template><ControlTemplate TargetType="Button">
                                         <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource BorderControl}" BorderThickness="1" CornerRadius="8" Padding="2"><ContentPresenter/></Border>
@@ -903,13 +900,24 @@
                                 <StackPanel VerticalAlignment="Center" Background="Transparent" MouseLeftButtonUp="GameName_Click">
                                 <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="Medium" FontSize="13"
                                                    Foreground="{DynamicResource TextPrimary}" TextTrimming="CharacterEllipsis"/>
-										<StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-											<TextBlock Text="{Binding AppId, StringFormat='AppID: {0}'}"
-                                                       FontSize="11" Foreground="{DynamicResource TextSecondary}"
+										<DockPanel Margin="0,3,0,0">
+                                            <TextBlock Text="{Binding AppId, StringFormat='ID {0}'}" DockPanel.Dock="Right" Margin="7,0,0,0"
+                                                       FontSize="10.5" Foreground="{DynamicResource TextSecondary}"
                                                        Visibility="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolToVisConverter}, FallbackValue=Visible}"/>
-											<TextBlock Text="{Binding LibraryStatusText}" FontSize="10.5"
-                                                       Foreground="{DynamicResource TextSecondary}" Margin="7,0,0,0"/>
-										</StackPanel>
+                                            <TextBlock Text="{Binding LibraryStatusText}" TextTrimming="CharacterEllipsis" FontSize="11">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextSecondary}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsRunning}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource AccentGreen}"/>
+                                                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </DockPanel>
 									</StackPanel>
 								</DockPanel>
 							</DataTemplate>

@@ -57,7 +57,11 @@ namespace AchievementLauncher
         public bool IsRunning
         {
             get => _isRunning;
-            set => SetField(ref _isRunning, value);
+            set
+            {
+                if (SetField(ref _isRunning, value))
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LibraryStatusText)));
+            }
         }
 
         public bool IsFromOtherAccount
@@ -85,7 +89,8 @@ namespace AchievementLauncher
         }
 
         public bool IsDemo => string.Equals(StoreType, "demo", StringComparison.OrdinalIgnoreCase);
-        public string LibraryStatusText => IsFromOtherAccount ? "Другая библиотека" : IsDemo ? "Демо-версия" : IsInstalled ? "Установлена" : "В библиотеке · не установлена";
+        public string LibraryStatusText => IsRunning ? "●  Сейчас в игре" : IsFromOtherAccount ? "Общая библиотека" :
+            IsDemo ? "Демо-версия" : IsInstalled ? "Установлена" : "Не установлена";
         public bool IsValidGame { get => _isValidGame; set => SetField(ref _isValidGame, value); }
         public bool HasLicense { get => _hasLicense; set => SetField(ref _hasLicense, value); }
         public string LicenseReason { get => _licenseReason; set => SetField(ref _licenseReason, value ?? string.Empty); }

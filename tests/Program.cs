@@ -254,10 +254,10 @@ try
         "offline game guide search without Steam or launch");
     foreach (var site in VideoSite.All)
     {
-        string path = site.Id switch { "rutube" => "/video/" + new string('a',32) + "/", "vk" => "/video-13_35", _ => "/video/x23abc" };
-        string link = "https://" + site.Host + path;
+        string videoPath = site.Id switch { "rutube" => "/video/" + new string('a',32) + "/", "vk" => "/video-13_35", _ => "/video/x23abc" };
+        string link = "https://" + site.Host + videoPath;
         string title = "Portal 2 официальный трейлер";
-        var sample = JsonSerializer.Serialize(new[]{ new[]{ "https://example.org" + path, title },
+        var sample = JsonSerializer.Serialize(new[]{ new[]{ "https://example.org" + videoPath, title },
             new[]{ link + "?ref=test", title } });
         Check(site.Allows(site.Search("Portal 2 & friends")) && !site.Allows("https://" + site.Host + ".example.org") &&
             site.Match("Dota 2", sample) == null && site.Match("Portal 2", sample) == link &&
@@ -560,7 +560,7 @@ static void CaptureDocs(MainWindow w)
     w.FilterInstalled.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
     w.SortLibrary.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
     w.AllLibraryCount.Text="323"; w.CountInstalled.Text="66"; w.CountDemos.Text="11"; w.CountOther.Text="0";
-    Crop("library",w.SidebarPanel,342);
+    Crop("library",w.SidebarPanel,334);
     w.ShowHint(new AchievementItem { Id="pit",Name="Босс ямы",RarityPercent=24.6 }, "guide-demo");
     w.NextPanel.BeginAnimation(System.Windows.UIElement.OpacityProperty, null);
     w.NextPanel.Opacity=1;
